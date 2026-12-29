@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="532" height="259" viewBox="0 0 532 259">
+  <rect width="532" height="259" fill="#eef3f9" />
+  <!-- The room -->
+  <circle cx="72" cy="66" r="25" fill="#8b919c" />
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M118 202 L190 146 L212 62" stroke="#257de0" stroke-width="17" />
+    <path d="M118 202 L46 146 L30 176" stroke="#257de0" stroke-width="17" opacity=".25" />
+  </g>
+  <path d="M82 218 h72 v12 h-72 z" fill="#5c6370" />
+  <g fill="#fff" stroke="#1d2129" stroke-width="4">
+    <circle cx="118" cy="202" r="11" />
+    <circle cx="190" cy="146" r="10" />
+  </g>
+  <circle cx="212" cy="62" r="9" fill="#1d2129" />
+  <!-- The map -->
+  <rect x="290" y="28" width="212" height="202" rx="4" fill="#fff" />
+  <path d="M343 28 v202 M396 28 v202 M449 28 v202 M290 78 h212 M290 129 h212 M290 180 h212" stroke="#e0e3e8" stroke-width="2" />
+  <path d="M372 96 C392 84 412 104 426 128 C440 152 450 178 434 190 C418 200 396 182 384 156 C374 134 356 108 372 96 Z" fill="#8b919c" />
+  <path d="M322 176 C326 96 352 58 396 58 C444 58 468 96 472 146" fill="none" stroke="#900101" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 12" />
+  <rect x="290" y="28" width="212" height="202" rx="4" fill="none" stroke="#1d2129" stroke-width="5" />
+  <circle cx="322" cy="178" r="12" fill="#257de0" stroke="#fff" stroke-width="3" />
+  <circle cx="472" cy="150" r="12" fill="#00b894" stroke="#fff" stroke-width="3" />
+</svg>

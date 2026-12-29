@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Configuration Space</title>
+    <meta
+      name="description"
+      content="Learn why robot arms are planned on a map of joint angles, by steering one round an obstacle."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/configuration-space.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Configuration Space</h1>
+
+        <h2 id="introduction">Introduction</h2>
+        <p>Why does planning for an arm look so different from planning on a map?</p>
+        <p>
+          Suppose you want to walk across a room. You could draw the room from above, mark the
+          furniture, and draw a line from where you are to where you want to be. If the line misses
+          the furniture, you have a plan. This works because, on that drawing, you are about the
+          size of a dot.
+        </p>
+        <p>
+          A robot arm is never a dot. It is bolted down at one end, and every part of it sweeps
+          through the room when a joint turns. The gripper might have a clear run to its target
+          while the elbow is heading straight for a post. A line for the gripper simply doesn't say
+          enough.
+        </p>
+        <p>
+          In this tutorial we will find a different map, one where the whole arm <em>is</em> a dot.
+          We will see what obstacles look like on it, what a straight line on it means, and where it
+          ends. Then you will use it to plan a path round an obstacle by hand. It helps to know how
+          joint angles place the arm, which is covered in
+          <a href="forward-kinematics.html">Forward Kinematics</a>.
+        </p>
+
+        <h2 id="a-pose-is-a-point">A pose is a point</h2>
+        <p>
+          Our arm has two joints. The shoulder turns the whole arm, and the elbow turns the second
+          link relative to the first. If someone tells you those two angles, you know where every
+          part of the arm is. Nothing else needs saying.
+        </p>
+        <p>
+          Two numbers are also what you need to place a dot on a sheet of paper. So let's make a
+          sheet with the shoulder angle along the bottom and the elbow angle up the side. Every pose
+          of the arm is one dot on the sheet, and every dot is one pose. Move either one below, and
+          watch the other follow.
+        </p>
+
+        <section class="demo" id="pose-demo" aria-label="One pose, two pictures">
+          <h3>One pose, two pictures</h3>
+          <div class="demo-grid">
+            <form class="wide">
+              <h4>Joint angles</h4>
+              <label>
+                Shoulder <output for="shoulder"></output>
+                <input
+                  type="range"
+                  name="shoulder"
+                  min="-170"
+                  max="170"
+                  step="any"
+                  value="35"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Elbow <output for="elbow"></output>
+                <input
+                  type="range"
+                  name="elbow"
+                  min="-150"
+                  max="150"
+                  step="any"
+                  value="60"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>The room</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="A two-joint arm in a room, seen from above"
+              ></canvas>
+              <p class="hint">Drag the elbow or the gripper.</p>
+            </div>
+            <div>
+              <h4>The map of joint angles</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="A map with the shoulder angle across and the elbow angle up. A dot marks the arm's pose."
+              ></canvas>
+              <p class="hint">Drag the dot, or focus it and use the arrow keys.</p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          Try moving the dot straight sideways. Only the shoulder turns, and the arm swings round
+          like a clock hand without changing its shape. Move it straight up, and only the elbow
+          bends.
+        </p>
+
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Configuration - </strong>A list of numbers that says where every part of a robot
+            is. For an arm it is the joint angles, written as \(q\): \[ q = (\theta_1, \theta_2) \]
+          </p>
+          <p>
+            <strong>Configuration space - </strong>The space of all configurations, with one axis
+            per joint. It is often shortened to <em>C-space</em>. The ordinary room the robot stands
+            in is called the <em>workspace</em>.
+          </p>
+          <p>
+            <em>Examples: </em>A lift has a one-dimensional configuration space: its height. A robot
+            vacuum has three dimensions: two for its position, and one for the way it faces. A
+            six-joint industrial arm has six.
+          </p>
+        </aside>
+
+        <p>
+          We can't draw six dimensions, but a computer doesn't mind. A six-joint pose is a list of
+          six numbers, and everything on this page works the same way with longer lists.
+        </p>
+
+        <h2 id="obstacles-change-shape">Obstacles change shape</h2>
+        <p>
+          Now put something in the room. Some poses would make the arm overlap it, so those dots on
+          the map are off limits. To find them, we can go through the map dot by dot, place the arm
+          in each pose, and check whether it touches. Colour in each dot that does, and the obstacle
+          appears on the map.
+        </p>
+        <p>
+          The obstacle below is a plain circle. What do you expect it to look like? Drag it around
+          the room and see.
+        </p>
+
+        <section class="demo" id="obstacle-demo" aria-label="An obstacle in both spaces">
+          <h3>An obstacle in both spaces</h3>
+          <div class="demo-grid">
+            <form class="wide">
+              <h4>Obstacle</h4>
+              <label>
+                Radius <output for="radius"></output>
+                <input
+                  type="range"
+                  name="radius"
+                  min="0.05"
+                  max="0.5"
+                  step="0.01"
+                  value="0.25"
+                  data-digits="2"
+                  data-unit=" m"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>The room</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="The arm and a round obstacle. A dashed circle shows how far the first link reaches."
+              ></canvas>
+              <p class="hint">
+                Drag the obstacle. The dashed circle is as far as the elbow can reach.
+              </p>
+            </div>
+            <div>
+              <h4>The map of joint angles</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="The map of joint angles, with the poses that hit the obstacle filled in"
+              ></canvas>
+              <p class="hint">
+                Dark grey: the first link hits. Light grey: only the second link hits. Drag anywhere
+                to pose the arm.
+              </p>
+            </div>
+            <p class="wide" role="status"></p>
+          </div>
+        </section>
+
+        <p>Two quite different things can happen:</p>
+        <ul>
+          <li>
+            <strong>Outside the dashed circle</strong>, only the second link can hit the obstacle.
+            The blocked poses form an island, usually a slanted one. Turn the shoulder a little
+            further, and the elbow has to bend back a little to hit the same spot.
+          </li>
+          <li>
+            <strong>Inside the dashed circle</strong>, the first link can hit it too. When it does,
+            no elbow angle will help, so a dark band runs from the bottom of the map to the top. A
+            small post near the base cuts the map in two.
+          </li>
+        </ul>
+        <p>
+          A round post became a bent island or a wall. The shape on the map depends on the arm as
+          much as on the obstacle. In symbols, if \(A(q)\) is the set of points the arm covers in
+          pose \(q\), and \(O\) is the set of points inside the obstacle, then the blocked region is
+          \[ C_{\text{blocked}} = \{\, q : A(q) \cap O \neq \emptyset \,\} \] which reads "every
+          pose where the arm and the obstacle share at least one point".
+        </p>
+        <p>
+          The gain is that planning gets simple again. A motion of the whole arm, elbow and all, is
+          one line on the map. If the line stays out of the grey, nothing touches anything.
+        </p>
+
+        <h2 id="straight-lines">Straight lines aren't straight</h2>
+        <p>
+          The simplest motion between two poses is a straight line on the map. Each joint turns at a
+          steady rate, and they all start and stop together. As a fraction \(t\) goes from 0 to 1:
+          \[ q(t) = q_A + t\,(q_B - q_A) \]
+        </p>
+        <p>
+          So what does the gripper do? Its position depends on sines and cosines of the angles, so
+          equal steps in the angles are not equal steps in the room. Play the motion in both ways
+          below.
+        </p>
+
+        <section class="demo" id="straight-demo" aria-label="Two kinds of straight">
+          <h3>Two kinds of straight</h3>
+          <div class="demo-grid">
+            <form class="wide">
+              <h4>Motion</h4>
+              <label
+                ><input type="radio" name="mode" value="joints" checked /> Straight for the joints
+                (solid blue)</label
+              >
+              <label
+                ><input type="radio" name="mode" value="gripper" /> Straight for the gripper (dotted
+                orange)</label
+              >
+              <label>
+                Progress <output for="progress"></output>
+                <input
+                  type="range"
+                  name="progress"
+                  min="0"
+                  max="100"
+                  step="any"
+                  value="0"
+                  data-digits="0"
+                  data-unit="%"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>The room</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="The arm moving from pose A to pose B, with the path of its gripper"
+              ></canvas>
+            </div>
+            <div>
+              <h4>The map of joint angles</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="The same two motions on the map of joint angles"
+              ></canvas>
+              <p class="hint">Drag A or B. N selects the other one from the keyboard.</p>
+            </div>
+            <p class="wide" role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          The solid line is straight on the map and curved in the room. The dotted line is the other
+          way round. Neither is wrong, but they are different motions, and it matters which one you
+          check for collisions. If a planner decides that a straight line on the map is safe, the
+          robot has to drive that line, and not a straight line for the gripper.
+        </p>
+        <p>
+          Arms usually plan with lines that are straight on the map, for a practical reason. The
+          line between two allowed poses never leaves the joints' limits, and the motors turn
+          smoothly along it. A straight gripper line has no such promise. Drag A and B to opposite
+          sides of the base, and it may not be possible at all.
+        </p>
+
+        <h2 id="joint-limits">Joint limits are walls</h2>
+        <p>
+          The map has a thick frame round it. Most joints can't turn for ever, because something
+          runs through them: motor cables, an air hose, or a hard stop that protects both. Each
+          joint has a lowest and a highest angle: \[ q_{\min} \leq q \leq q_{\max} \] On the map,
+          these are walls.
+        </p>
+        <p>
+          This leads to a trap that catches many people. On a compass, -100 and 260 degrees are the
+          same direction. Isn't it the same pose? Turn the joint below, which can go from -120 to
+          280 degrees, and keep an eye on the cable.
+        </p>
+
+        <section class="demo" id="limits-demo" aria-label="Same direction, different place">
+          <h3>Same direction, different place</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Joint</h4>
+              <label>
+                Angle <output for="angle"></output>
+                <input
+                  type="range"
+                  name="angle"
+                  min="-120"
+                  max="280"
+                  step="any"
+                  value="-100"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <button type="button" data-play>Drive to the twin angle</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>One joint and its cable</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="A single link with a cable wound round its joint. The cable winds up as the angle grows."
+              ></canvas>
+            </div>
+            <div class="wide">
+              <h4>Its map is a line with two ends</h4>
+              <canvas
+                data-track
+                role="img"
+                aria-label="A line from -120 to 280 degrees with a dot at the joint's angle"
+              ></canvas>
+            </div>
+            <p class="wide" role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          The link looks identical at both angles, but the cable doesn't. To get from one to the
+          other, the joint has to unwind through a whole turn. On its map the two angles are at
+          opposite ends. If a planner treated them as the same place, it would report that no motion
+          is needed, and the robot would then spin all the way round, straight through anything in
+          between.
+        </p>
+        <p>
+          So for a joint like this, <strong>never wrap angles</strong>. Don't add or subtract 360
+          degrees to tidy them up, and measure distance with a plain subtraction. From -100 to 260
+          is 360 degrees of travel, not 0. Only a joint that really can turn for ever, such as a
+          wheel, has a map whose ends meet.
+        </p>
+
+        <h2 id="plan-a-path">Plan a path yourself</h2>
+        <p>
+          Time to put it together. The arm has to get from Start to Goal, and an obstacle is in the
+          way. The dashed line on the map is the direct motion, and it runs through the blocked
+          island.
+        </p>
+        <p>
+          Press on Start and draw a line to Goal on the map. The arm follows your finger. The page
+          checks every bit of the line you draw, and marks the first place where the arm touches.
+          You can also move the obstacle to make it easier or harder.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Draw a path on the map that takes the arm round an obstacle
+          without touching it.
+        </p>
+
+        <section class="demo" id="path-demo" aria-label="Plan a path by hand">
+          <h3>Plan a path by hand</h3>
+          <div class="demo-grid">
+            <form class="wide">
+              <h4>Controls</h4>
+              <label>
+                Obstacle radius <output for="radius"></output>
+                <input
+                  type="range"
+                  name="radius"
+                  min="0.1"
+                  max="0.38"
+                  step="0.01"
+                  value="0.25"
+                  data-digits="2"
+                  data-unit=" m"
+                />
+              </label>
+              <button type="button" data-play disabled>Play the path</button>
+              <button type="button" class="secondary" data-clear>Clear path</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>The room</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="The arm, an obstacle, and faint arms in the start and goal poses"
+              ></canvas>
+              <p class="hint">Drag the obstacle. Moving it clears your path.</p>
+            </div>
+            <div>
+              <h4>The map of joint angles</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="The map of joint angles with Start, Goal, the blocked poses and your path"
+              ></canvas>
+              <p class="hint">
+                Draw from Start to Goal. With the map focused, the arrow keys draw too, and Shift
+                takes bigger steps.
+              </p>
+            </div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          If you are stuck, think about what the island is made of. It is only light grey, so the
+          first link never hits this obstacle. Bend the elbow far enough, and the second link folds
+          out of the way while the shoulder swings past. On the map, that means going over the top
+          of the island, or underneath it.
+        </p>
+        <p>
+          Then drag the obstacle towards the base. As soon as it comes within reach of the first
+          link, a dark band splits the map and there is no way through. If the shoulder could turn
+          for ever, the arm might go round the other way. With joint limits, it can't.
+        </p>
+
+        <h2 id="checking-a-line">Checking a whole line</h2>
+        <p>
+          How does the page know that a line is clear? It could test a hundred poses along it, but
+          the arm could touch something between two tests. Instead, it uses how far the arm can
+          move. If the shoulder turns by \(\Delta\theta_1\) and the elbow by \(\Delta\theta_2\) (in
+          radians), no point of the arm moves further than \[ (L_1 + L_2)\,|\Delta\theta_1| +
+          L_2\,|\Delta\theta_2| \] where \(L_1\) and \(L_2\) are the lengths of the links. If the
+          gap to the obstacle in the middle of the line is bigger than the arm can move on its way
+          to either end, the whole line is safe. If not, split the line in two and check each half.
+          <a href="continuous-collision.html">Continuous Collision Checking</a> explores this idea
+          further.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> is a trajectory optimizer for robot
+          arms. When the straight line between two poses is blocked,
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/path_search.cpp"
+            >its path search</a
+          >
+          looks for a way round in configuration space, just as you did. A pose there is a vector
+          with one number per joint, so the same code serves an arm with two joints or seven. It
+          only picks poses between each joint's limits, and it subtracts angles without wrapping
+          them.
+        </p>
+        <p>
+          Notice what it doesn't do: it never colours in the map. Our map has 25,500 dots, which is
+          quick to fill for two joints. With seven joints there would be far too many. swoop only
+          ever asks "is this line clear?", a few lines at a time.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>In this tutorial, you saw how to turn a moving arm into a moving dot:</p>
+        <ul>
+          <li>
+            A pose of the whole robot is one point in configuration space, with one axis per joint
+          </li>
+          <li>Obstacles become new shapes there, and one near the base can become a wall</li>
+          <li>A straight line on the map is a curve for the gripper, and the other way round</li>
+          <li>Joint limits are walls, so angles that look the same can be far apart</li>
+        </ul>
+        <p>
+          You could find a path because you could see the whole map at once. A computer planning for
+          six joints can't. In the <a href="rrt-connect.html">next tutorial</a>, we will look at how
+          it can find a way through a map that nobody has drawn.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

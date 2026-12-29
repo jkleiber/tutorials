@@ -1,0 +1,543 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RRT-Connect Path Search</title>
+    <meta
+      name="description"
+      content="Learn how random trees find a way round obstacles, by drawing maps for them to solve."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/rrt-connect.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>RRT-Connect Path Search</h1>
+
+        <h2 id="introduction">Introduction</h2>
+        <p>How do you find a way round obstacles without trying every pose?</p>
+        <p>
+          In <a href="configuration-space.html">Configuration Space</a>, we turned a whole robot arm
+          into a single dot on a map with one axis per joint. You then drew a path for it by hand,
+          which was possible because the map had been coloured in for you. Real arms have six or
+          seven joints, and nobody can colour in that map, let alone look at it.
+        </p>
+        <p>
+          In this tutorial we will build a planner that finds its way with the lights off. All it
+          can do is ask one question: "is the straight line between these two poses clear?" First we
+          will see why checking every pose is hopeless. Then we will grow a tree of safe motions at
+          random, make it faster by growing two, and tidy up the result.
+        </p>
+
+        <h2 id="why-not-a-grid">Why not a grid?</h2>
+        <p>
+          The obvious plan is to lay a grid over the map, check every pose on it, and look for a
+          chain of clear ones. For a flat map this works well, and many robot vacuums do something
+          like it.
+        </p>
+        <p>
+          The trouble starts when you add joints. Say we try 36 angles for each joint, one every 10
+          degrees. One joint needs 36 checks. With two, each of those 36 needs 36 more. Every joint
+          multiplies the work by 36 again: \[ \text{poses} = k^{\,n} \] for \(k\) angles per joint
+          and \(n\) joints. Below, assume a computer that checks 100,000 poses every second.
+        </p>
+
+        <section class="demo" id="grid-demo" aria-label="The cost of a grid">
+          <h3>The cost of a grid</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Grid</h4>
+              <label>
+                Joints <output for="joints"></output>
+                <input
+                  type="range"
+                  name="joints"
+                  min="1"
+                  max="7"
+                  step="1"
+                  value="2"
+                  data-digits="0"
+                />
+              </label>
+              <label>
+                Angles per joint <output for="angles"></output>
+                <input
+                  type="range"
+                  name="angles"
+                  min="10"
+                  max="90"
+                  step="1"
+                  value="36"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Time to check every pose</h4>
+              <canvas
+                data-bars
+                role="img"
+                aria-label="Bars of the time to check a grid for one to seven joints. Each division of the scale is many times the last."
+              ></canvas>
+              <p class="hint">
+                Look at the scale: each marked line is thousands of times further than the last.
+              </p>
+            </div>
+            <p class="wide" data-status role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          A coarser grid helps a little, but then it misses narrow gaps, and the arm might hit
+          something between two grid points anyway. Nearly all of the work is wasted too, since most
+          of those poses are nowhere near a sensible route. We don't need to know about every pose.
+          We only need one path.
+        </p>
+
+        <h2 id="growing-a-tree">Growing a tree</h2>
+        <p>
+          Instead of covering the map, let's start where the robot is and reach outwards. Keep a
+          collection of poses that we know how to get to, and add to it one short line at a time.
+          Each new pose remembers which one it grew from, so the collection has the shape of a tree
+          with its root at the start. To find out how to get to any pose in it, follow the branches
+          back.
+        </p>
+        <p>
+          Which way should it grow? You might pick a random branch and go in a random direction.
+          That turns out to be a poor choice. A better rule sounds almost the same:
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Rapidly-exploring random tree (RRT) - </strong>A tree of clear lines, grown by
+            repeating three steps:
+          </p>
+          <ol>
+            <li>Pick a random pose, anywhere on the map</li>
+            <li>Find the pose in the tree that is closest to it</li>
+            <li>
+              Try to add a line from there towards the random pose, no longer than a fixed step. If
+              the line hits something, add nothing
+            </li>
+          </ol>
+        </aside>
+        <p>Try both rules, and compare how much of the floor they reach.</p>
+
+        <section class="demo" id="tree-demo" aria-label="Two ways to grow a tree">
+          <h3>Two ways to grow a tree</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Growth rule</h4>
+              <label
+                ><input type="radio" name="mode" value="aim" checked /> Aim at a random point
+                (RRT)</label
+              >
+              <label
+                ><input type="radio" name="mode" value="wander" /> Random branch, random
+                direction</label
+              >
+              <label
+                ><input type="checkbox" name="shade" checked /> Shade each branch's territory
+                (RRT)</label
+              >
+              <button type="button" data-play>Play</button>
+              <button type="button" class="secondary" data-step>Step</button>
+              <button type="button" class="secondary" data-seed>New seed</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>The floor from above</h4>
+              <canvas
+                data-stage
+                role="img"
+                aria-label="A tree growing from the middle of a floor with two walls"
+              ></canvas>
+              <p class="hint">
+                Each area is closest to one branch. The bigger the area, the darker it is, and the
+                more likely that branch is to grow next. A small ring marks the random point.
+              </p>
+            </div>
+            <div class="wide" data-plot></div>
+            <p class="wide" data-status role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          The random-direction tree keeps thickening the part it already has. The RRT rushes to the
+          edges and fills in the detail later. The shading shows why. A random point is more likely
+          to fall in a big area than in a small one. Branches facing open space own the biggest
+          areas, so they are picked the most often, and they grow into the space that made their
+          area big. Nobody told the tree where the empty space was. It is pulled there by chance
+          alone.
+        </p>
+        <p>
+          Notice that we never looked at the whole map. Each step needs one random pose, a search
+          through the tree, and one line check. That works the same way for seven joints as it does
+          for two.
+        </p>
+
+        <h2 id="measuring-distance">What does "closest" mean?</h2>
+        <p>
+          The rule says to find the closest pose in the tree, so we have to choose how to measure
+          distance. On a floor, a ruler will do. In a map of joint angles, it is less clear. The
+          ruler gives \[ d_{\text{angle}}(a, b) = \sqrt{(a_1 - b_1)^2 + (a_2 - b_2)^2} \] which
+          treats a degree of shoulder and a degree of elbow as equals. But suppose the shoulder is
+          slow and heavy, and the elbow is quick. Then 60 degrees of elbow is a short trip, and 60
+          degrees of shoulder is a long one.
+        </p>
+        <p>
+          What we usually care about is time. All of the joints move at once, so a motion takes as
+          long as its slowest joint needs. If joint \(i\) can turn at speed \(v_i\), that is \[
+          d_{\text{time}}(a, b) = \max_i \frac{|a_i - b_i|}{v_i} \]
+        </p>
+        <p>
+          In the demo, the poses A to D are already in the tree. Which one would you grow towards
+          the target? The two measures often disagree.
+        </p>
+
+        <section class="demo" id="metric-demo" aria-label="Closest by angle or by time">
+          <h3>Closest by angle or by time</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Top speed of each joint</h4>
+              <label>
+                Shoulder <output for="shoulder"></output>
+                <input
+                  type="range"
+                  name="shoulder"
+                  min="30"
+                  max="300"
+                  step="10"
+                  value="60"
+                  data-digits="0"
+                  data-unit="°/s"
+                />
+              </label>
+              <label>
+                Elbow <output for="elbow"></output>
+                <input
+                  type="range"
+                  name="elbow"
+                  min="30"
+                  max="300"
+                  step="10"
+                  value="240"
+                  data-digits="0"
+                  data-unit="°/s"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">To</th>
+                    <th scope="col">Angle</th>
+                    <th scope="col">Time</th>
+                  </tr>
+                </thead>
+                <tbody data-rows></tbody>
+              </table>
+            </form>
+            <div>
+              <h4>The map of joint angles</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="Four poses and a target. A circle and a box show equal distance by angle and by time."
+              ></canvas>
+              <p class="hint">
+                Drag the target. The dashed blue circle is everything as close as the closest pose
+                by angle. The solid orange box is the same by travel time.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          By travel time, "equally far away" is a box instead of a circle, and it stretches along
+          the quick joint. Set both speeds to the same value and the box becomes a square, which
+          agrees with the circle more often, though not always. The choice doesn't change what is
+          safe. It changes which branches grow, and whether a step means "a bit of angle" or "a bit
+          of time".
+        </p>
+
+        <h2 id="two-trees">Two trees that reach for each other</h2>
+        <p>
+          A single tree explores well, but it finds the goal more or less by accident. A common fix
+          is to aim at the goal itself now and then, say once every 20 tries. That helps on an open
+          floor. But if the goal is behind a wall, the closest branch is the one pressed up against
+          the wall, and it runs into it again and again.
+        </p>
+        <p>
+          A better idea is to grow a second tree from the goal. We know the goal is a clear pose,
+          and a path is as good backwards as forwards. Now the trees only have to find each other,
+          and there are many more ways for two bushy trees to meet than for one tree to hit one
+          point.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>RRT-Connect - </strong>A search with one tree from the start and one from the
+            goal, which take turns:
+          </p>
+          <ol>
+            <li>One tree takes a single step towards a random pose, as before</li>
+            <li>
+              If that worked, the other tree heads for the new pose. It keeps on stepping until it
+              either gets there or hits something
+            </li>
+            <li>
+              If it gets there, the trees have met. Follow both back to their roots, and you have a
+              path
+            </li>
+            <li>Otherwise, swap the trees and repeat</li>
+          </ol>
+        </aside>
+        <p>
+          The two moves have different jobs. The random step is patient and explores. The second one
+          is greedy, and can cross a whole open room in one turn. When the greedy tree hits a wall,
+          little is lost, and the next random step gives it something new to aim for.
+        </p>
+
+        <p>
+          Now it's your turn to make the maps. Draw obstacles on the floor, press Play, and watch.
+          After every change, the page also runs both planners on your map with 11 different random
+          seeds, and plots how many lines each one had to try. One run could be a fluke. The middle
+          one of 11 is a fairer judge.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Draw a map that a single tree struggles with but two trees
+          solve quickly. The single tree's middle run must need at least 300 lines, and the two
+          trees' at most 100, with a path found every time.
+        </p>
+
+        <section class="demo" id="search-demo" aria-label="Draw a map and search it">
+          <h3>Draw a map and search it</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Planner
+                <select name="planner">
+                  <option value="two">Two trees</option>
+                  <option value="one">One tree</option>
+                </select>
+              </label>
+              <label data-view="floor">
+                Map
+                <select name="preset">
+                  <option value="wall" selected>Wall</option>
+                  <option value="empty">Empty floor</option>
+                  <option value="pocket">Pocket</option>
+                  <option value="tunnel">Tunnel (hint)</option>
+                  <option value="custom" hidden>Drawing</option>
+                </select>
+              </label>
+              <label>
+                Brush
+                <select name="brush">
+                  <option value="draw">Draw</option>
+                  <option value="erase">Erase</option>
+                </select>
+              </label>
+              <label>
+                Speed
+                <input type="range" name="speed" min="0.3" max="2.5" step="0.1" value="1" />
+              </label>
+              <label><input type="checkbox" name="arm" /> Search for a two-joint arm instead</label>
+              <button type="button" data-play>Play</button>
+              <button type="button" class="secondary" data-step>Step</button>
+              <button type="button" class="secondary" data-seed>New seed</button>
+              <button type="button" class="secondary" data-shortcut disabled>Shortcut</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div data-view="floor">
+              <h4>The floor from above</h4>
+              <canvas
+                data-stage
+                role="img"
+                aria-label="A floor plan with your obstacles, the start, the goal and the growing trees"
+              ></canvas>
+              <p class="hint">
+                Draw with a finger or the mouse. Drag Start and Goal to move them. The start tree is
+                blue and the goal tree is orange.
+              </p>
+            </div>
+            <div data-view="arm" hidden>
+              <h4>The room</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="A two-joint arm among round obstacles, with its start and goal poses"
+              ></canvas>
+              <p class="hint">Draw obstacles in the room. They change shape on the map.</p>
+            </div>
+            <p class="wide" data-status></p>
+            <div class="wide" data-view="arm" hidden>
+              <h4>The map of joint angles, where the trees grow</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="The arm's map of joint angles, with blocked poses in grey and the trees growing on it"
+              ></canvas>
+            </div>
+            <div class="wide" data-view="floor">
+              <h4>Lines tried on this map, one dot per seed</h4>
+              <canvas
+                data-strip
+                role="img"
+                aria-label="Lines tried by one tree and by two trees for each of 11 seeds, with the middle run marked"
+              ></canvas>
+              <p class="hint">
+                The black bar is the middle run. It has to be inside the green band in both rows. A
+                cross means the planner gave up after 1,500 lines.
+              </p>
+            </div>
+            <p class="goal wide" data-view="floor" data-goal role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          If you are stuck, think about what makes the single tree waste its tries. Put the goal
+          deep inside a long, narrow dead end with its mouth facing the start. Random points rarely
+          fall in the tunnel, and the branches nearest to the goal are often outside, pressed
+          against the tunnel wall. The tree that starts at the goal is already in the tunnel, and
+          one greedy run takes it out through the mouth. The Tunnel map is one example.
+        </p>
+        <p>
+          Two trees aren't magic, though. On the Wall map the trees can't see each other, the greedy
+          runs end at the wall, and the two planners do about equally well. Or load the Pocket map,
+          where the way out faces away from the start and is off to one side. No greedy run goes
+          round a corner, so both planners have to feel their way through the gap. Narrow gaps are
+          the weak spot of every planner that relies on random poses.
+        </p>
+        <p>
+          Then tick the box to search for an arm. Nothing about the algorithm changes. The dot is
+          now a pose of the arm, and "is this line clear?" is answered by checking the arm against
+          the obstacles in the room. The planner never sees the grey areas. They are only drawn for
+          you.
+        </p>
+
+        <h2 id="shortcutting">Shortcutting the jagged result</h2>
+        <p>
+          The paths you get are safe, but they wander, because they are made of random steps. A
+          simple clean-up works surprisingly well. Pick two random points along the path, and check
+          the straight line between them. If it is clear, use it and throw away the detour. If it
+          isn't, change nothing. Then do it again, a few dozen times.
+        </p>
+        <p>
+          A straight line is never longer than the detour it replaces, so the path can only get
+          shorter. And since every new line is checked first, it stays safe.
+        </p>
+
+        <section class="demo" id="shortcut-demo" aria-label="Cutting corners">
+          <h3>Cutting corners</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Shortcuts</h4>
+              <button type="button" data-one>Try one</button>
+              <button type="button" class="secondary" data-many>Try 40</button>
+              <button type="button" class="secondary" data-seed>New path</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-status role="status"></p>
+            </form>
+            <div>
+              <h4>The path</h4>
+              <canvas
+                data-stage
+                role="img"
+                aria-label="A jagged path between obstacles, and the last shortcut tried"
+              ></canvas>
+              <p class="hint">
+                Dashed grey: the original path. Solid green: a shortcut that worked. Dotted red: one
+                that was blocked.
+              </p>
+            </div>
+            <div class="wide" data-plot></div>
+          </div>
+        </section>
+
+        <p>
+          The path is now short, but look at the plot. It shows the speed along each axis when
+          following the path at a steady pace. At every corner, the speed jumps from one value to
+          another in no time at all. A real joint can't do that, because it would need endless
+          torque. The robot would have to stop dead at each corner, or cut it and risk a collision.
+        </p>
+        <p>
+          The path also says nothing about <em>when</em> to be where. So a path from RRT-Connect is
+          a rough route, not a finished motion. It still needs to be smoothed, and to be given a
+          timing that the motors can follow. <a href="motion-profiles.html">Motion Profiles</a> and
+          <a href="b-splines.html">B-Splines</a> cover the pieces for that, and
+          <a href="trajectory-optimization.html">Trajectory Optimization</a> puts them together.
+        </p>
+        <aside class="callout">
+          <h3>What RRT-Connect does and doesn't promise</h3>
+          <ul>
+            <li>
+              If there is a path with some room around it, the chance of finding it approaches 100%
+              as it keeps trying
+            </li>
+            <li>
+              It can't tell you that there is no path. It just never finds one, so it needs a limit
+              on tries or time
+            </li>
+            <li>
+              It returns the first path it finds, not the best one. Another seed gives another path
+            </li>
+          </ul>
+        </aside>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> first tries the straight line
+          between two poses. If that is blocked, or can't be made to work, it calls
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/path_search.cpp"
+            >RRT-Connect and shortcutting</a
+          >, in about 150 lines of C++. You will recognise all of it:
+        </p>
+        <ul>
+          <li>
+            Two trees swap roles each round, and the greedy one repeats its step until it arrives or
+            is blocked
+          </li>
+          <li>Distance is travel time: the time the slowest joint needs at full speed</li>
+          <li>One step is 15% of the time that the slowest joint takes to cross its whole range</li>
+          <li>It gives up after 5,000 rounds, or when its time runs out</li>
+          <li>
+            It makes 40 attempts at a shortcut, then hands the path to an optimizer as a first guess
+          </li>
+        </ul>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>In this tutorial, you saw how to search a map that is too big to look at:</p>
+        <ul>
+          <li>Grids multiply with every joint, so checking every pose is out of the question</li>
+          <li>Aiming at random poses pulls a tree into the space it hasn't explored</li>
+          <li>
+            Two trees that reach for each other meet quickly once they have a clear run between them
+          </li>
+          <li>
+            Travel time is a more useful distance than angle when joints have different speeds
+          </li>
+          <li>Shortcuts shorten the path, but it still needs smoothing and timing</li>
+        </ul>
+        <p>
+          What comes next is turning that rough route into a motion. For that, we need a way for a
+          computer to improve a guess step by step, which starts with
+          <a href="gauss-newton.html">Least Squares and Gauss-Newton</a>.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Least Squares and Gauss-Newton</title>
+    <meta
+      name="description"
+      content="See how a computer improves a guess step by step, by moving a robot arm downhill on a map of its cost."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/gauss-newton.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Least Squares and Gauss-Newton</h1>
+
+        <h2 id="introduction">Introduction</h2>
+
+        <p>How does a computer improve a guess, step by step?</p>
+        <p>
+          Many robot problems are easy to check but hard to solve. If you are given the joint angles
+          of an arm, <a href="forward-kinematics.html">forward kinematics</a> tells you at once how
+          far its tip is from where you want it. Going the other way, from the place you want to the
+          angles that reach it, is harder. For a large robot, or for a whole motion instead of one
+          pose, there may be no formula at all.
+        </p>
+        <p>
+          So we guess, measure how wrong the guess is, and use that to make a better one. In this
+          tutorial we will turn "how wrong" into a single number, look at two ways of making it
+          smaller, and find out what can go wrong with each. We will use an arm with two joints,
+          because everything about it fits on a map.
+        </p>
+
+        <h2 id="cost">A number for how wrong we are</h2>
+
+        <p>
+          Our arm stands on a workbench. Its tip should reach a target, and its elbow should stay
+          clear of the bench. That gives three things to measure for any pose:
+        </p>
+        <ul>
+          <li>how far the tip is to the right of the target,</li>
+          <li>how far the tip is above the target,</li>
+          <li>how much of the elbow's clearance is missing (zero if the elbow is high enough).</li>
+        </ul>
+        <p>
+          Each of these is called a residual: what is left over between what we have and what we
+          want. We can't just add them up, because a miss to the left would cancel out a miss
+          upward. If we square them first, every miss counts as positive, and a large miss counts
+          much more than a small one.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Least squares - </strong>Finding the unknowns that make the sum of the squared
+            residuals as small as possible
+          </p>
+          <p>
+            Let \(q\) be the unknowns, here the two joint angles, and let \(r_1(q), r_2(q), \dots\)
+            be the residuals. The number to make small is called the cost: \[ C(q) = \tfrac{1}{2}
+            \left( r_1(q)^2 + r_2(q)^2 + \dots \right) \] The half doesn't change which \(q\) is
+            best. It is there because it cancels a 2 later on.
+          </p>
+        </aside>
+        <p>
+          With only two unknowns, we can work out the cost of every possible pose and draw it as a
+          map. The elbow angle goes across and the shoulder angle goes up. Like on a hiking map,
+          each line joins points of equal height, and here the height is the cost. Darker blue is
+          lower. One point on the map is one pose of the arm.
+        </p>
+        <p>
+          Which way should we walk from a point on this map? The gradient tells us. It holds one
+          slope for each unknown: how fast the cost rises if only that joint turns. Put together,
+          they point straight uphill, so the opposite direction is the steepest way down. The red
+          arrow below shows it.
+        </p>
+
+        <section class="demo" id="cost-demo" aria-label="The cost of a pose">
+          <h3>The cost of a pose</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Map of the cost</h4>
+              <canvas
+                role="img"
+                aria-label="Contour map of the cost against elbow and shoulder angle, with two valleys and an arrow pointing downhill from the chosen pose"
+              ></canvas>
+              <p class="hint">
+                Drag the circle, or focus the map and use the arrow keys. The arrow points downhill,
+                and is longer where the slope is steeper.
+              </p>
+            </div>
+            <div>
+              <h4>The same pose</h4>
+              <canvas
+                role="img"
+                aria-label="Two-joint arm on a bench in the chosen pose, with its target"
+              ></canvas>
+            </div>
+            <form class="wide">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Residual</th>
+                    <th scope="col">Value (m)</th>
+                    <th scope="col">Half its square (m²)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Tip right of target</th>
+                    <td data-show="r0"></td>
+                    <td data-show="s0"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Tip above target</th>
+                    <td data-show="r1"></td>
+                    <td data-show="s1"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Elbow clearance missing</th>
+                    <td data-show="r2"></td>
+                    <td data-show="s2"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Cost</th>
+                    <td></td>
+                    <td><strong data-show="cost"></strong></td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="hint">
+                Steepness of the slope: <span data-show="slope"></span> m² per radian
+              </p>
+              <button type="button" data-step>Step downhill</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+          </div>
+        </section>
+
+        <p>
+          The map has two valleys. In both, the tip is at or near the target, once with the elbow up
+          and once with the elbow down. Only the elbow-up valley reaches a cost of zero, because in
+          the other one the elbow is too close to the bench.
+        </p>
+
+        <h2 id="gradient-descent">Walking downhill</h2>
+
+        <p>
+          If you pressed "Step downhill" a few times, you have already used our first method.
+          Gradient descent repeats one simple move: find the way down, take a step that way whose
+          length is proportional to the slope, and look again. \[ q_{next} = q - \eta \, g \] Here
+          \(g\) is the gradient. The step size \(\eta\) (the Greek letter eta) is a number we have
+          to pick.
+        </p>
+        <p>
+          Picking it is the problem. The slope tells you which way is down where you stand, but not
+          how far away the bottom is. In a long, narrow valley, the steepest way down points at the
+          opposite wall instead of along the valley. With a large step size you bounce from wall to
+          wall. With a small one you creep along the floor.
+        </p>
+        <p>
+          What is missing is the curvature: how fast the slope itself changes. If the slope is 6 and
+          drops by 2 for every unit you walk, it reaches zero after 3 units, so that is how far to
+          go. A step worked out this way, slope divided by curvature, is a Newton step. With several
+          unknowns, the curvature becomes a table of numbers, the matrix \(H\), and the step \(s\)
+          comes from a set of linear equations: \[ H s = -g \] For a perfect bowl like the one
+          below, one Newton step lands exactly at the bottom, however narrow the bowl is.
+        </p>
+
+        <section class="demo" id="bowl-demo" aria-label="Slope or curvature">
+          <h3>Slope or curvature</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Narrowness of the bowl <output for="stiffness"></output>
+                <input
+                  type="range"
+                  name="stiffness"
+                  min="1"
+                  max="30"
+                  step="1"
+                  value="12"
+                  data-digits="0"
+                />
+              </label>
+              <label>
+                Step size of gradient descent <output for="rate"></output>
+                <input
+                  type="range"
+                  name="rate"
+                  min="0.01"
+                  max="0.25"
+                  step="0.005"
+                  value="0.15"
+                  data-digits="3"
+                />
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Gradient descent (orange squares)</th>
+                    <td data-show="descent"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Newton (blue arrow)</th>
+                    <td>1 step</td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Map of the bowl</h4>
+              <canvas
+                role="img"
+                aria-label="Contour map of an oval bowl, with the zigzag path of gradient descent and the single straight step of Newton's method"
+              ></canvas>
+              <p class="hint">Drag the starting circle, or focus the map and use the arrow keys.</p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          Try to find the step size that needs the fewest steps, then make the bowl narrower. The
+          best step size for one bowl is far too large for another. The Newton step doesn't have
+          this problem, because it measures the bowl instead of assuming its shape.
+        </p>
+
+        <h2 id="gauss-newton">Gauss-Newton: curvature for free</h2>
+
+        <p>
+          The catch is that curvature needs second derivatives. For a robot with hundreds of
+          unknowns, they are slow to compute and easy to get wrong. Because our cost is a sum of
+          squares, there is a shortcut.
+        </p>
+        <p>
+          Instead of approximating the cost, approximate each residual by a straight line: its value
+          now, plus its slope times the change in angle. We know how to do that. The slopes of all
+          residuals are a <a href="jacobians.html">Jacobian</a>, \(J\), with one row for each
+          residual and one column for each unknown. And the square of a straight line is a parabola,
+          which has curvature. Slopes go in, curvature comes out.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Gauss-Newton step - </strong>The step to the lowest point of the cost you would
+            have if every residual were a straight line
+          </p>
+          <p>
+            Stack the residuals in a list \(r\), and replace \(r(q + s)\) by \(r + J s\). The
+            gradient of the cost is \(J^T r\), and the curvature is \(J^T J\), so the step \(s\)
+            solves \[ (J^T J)\, s = -J^T r \]
+          </p>
+          <p>
+            <strong>Note:</strong> The exact curvature has one more part, made of each residual
+            times its own second derivative. Gauss-Newton leaves it out. That does little harm when
+            the residuals are small or nearly straight, which is why the method is so quick close to
+            a good answer.
+          </p>
+        </aside>
+        <p>
+          The demo below has a single joint that should lift its tip to a height of 0.6 m, so there
+          is one unknown and one residual. The solid blue lines are the truth, and the dashed orange
+          lines are what Gauss-Newton believes. The upper graph has the residual and the straight
+          line that touches it. The lower graph has the cost and the parabola you get by squaring
+          that line. The orange ring is where the step will land.
+        </p>
+
+        <section class="demo" id="tangent-demo" aria-label="A line, squared">
+          <h3>A line, squared</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Damping <output for="damping"></output>
+                <input
+                  type="range"
+                  name="damping"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value="0"
+                  data-digits="2"
+                />
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Joint angle</th>
+                    <td data-show="angle"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Residual (height error)</th>
+                    <td data-show="miss"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Next step</th>
+                    <td data-show="next"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Steps taken</th>
+                    <td data-show="taken"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="button" data-step>Take the step</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" role="status" data-show="off"></p>
+              <h4>The joint</h4>
+              <canvas
+                role="img"
+                aria-label="A single link at the current angle, a faint copy where the next step would put it, and the wanted height"
+              ></canvas>
+            </form>
+            <div>
+              <h4>Residual, and the line that touches it</h4>
+              <canvas
+                role="img"
+                aria-label="Graph of the residual against joint angle, with its tangent line at the current angle"
+              ></canvas>
+              <h4>Cost, and the line squared</h4>
+              <canvas
+                role="img"
+                aria-label="Graph of the cost against joint angle, with the parabola that approximates it at the current angle"
+              ></canvas>
+              <p class="hint">
+                Drag either circle sideways, or focus a graph and use the left and right arrow keys.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          From the starting angle, a few steps are enough to get the error below a tenth of a
+          millimetre. Now drag the joint to about 85°, almost straight up. There, turning the joint
+          hardly changes the height, so the line is almost flat and only crosses zero very far away.
+          Gauss-Newton believes the line and throws the joint through about 260°.
+        </p>
+
+        <h2 id="damping">Damping: how far to trust the step</h2>
+
+        <p>
+          The line is a good description close by and a poor one far away. So we add a price for
+          going far. With damping, the step has to make up for its own length: \[ (J^T J + \lambda
+          I)\, s = -J^T r \] \(I\) is the identity matrix, so this simply adds the damping
+          \(\lambda\) (lambda) to every diagonal entry of the curvature. In the graphs above, it
+          makes the parabola steeper on both sides of where you stand. Set the damping to 0.3 at 85°
+          and the wild step becomes a careful one. This version of the method is known as
+          Levenberg-Marquardt.
+        </p>
+        <p>
+          Damping also changes the direction of a step. With none, you get the pure Gauss-Newton
+          step. With a lot, \(J^T J\) hardly matters any more and \(s \approx -g / \lambda\), which
+          is a short step of gradient descent. Everything in between is a mix of the two: fast when
+          you can trust the model, careful when you can't.
+        </p>
+
+        <h2 id="line-search">Line search: how far to go</h2>
+
+        <p>
+          There is a second safety net. Once we have a step, we don't have to take all of it. We can
+          try the full step and measure the real cost there. If the cost has not gone down enough,
+          we try a shorter one in the same direction, and so on. This is a line search. It needs no
+          new derivatives, only the cost of a few more poses.
+        </p>
+        <p>
+          "Enough" is usually a tiny share of what the slope promises. If \(d\) is the slope of the
+          cost along the step, a negative number, then a fraction \(\alpha\) of the step is accepted
+          when \[ C(q + \alpha s) \le C(q) + 10^{-4} \, \alpha \, d \] Move the start and the
+          damping below, and compare the actual cost with the prediction.
+        </p>
+
+        <section class="demo" id="step-demo" aria-label="One step, two safety nets">
+          <h3>One step, two safety nets</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Damping <output data-show="damping"></output>
+                <input type="range" name="damping" min="0" max="40" step="1" value="0" />
+              </label>
+              <label>
+                Fraction of the step taken <output for="fraction"></output>
+                <input
+                  type="range"
+                  name="fraction"
+                  min="0"
+                  max="1"
+                  step="any"
+                  value="1"
+                  data-digits="2"
+                />
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Length of the full step</th>
+                    <td data-show="length"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Cost now</th>
+                    <td data-show="before"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Cost at the square</th>
+                    <td data-show="after"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="button" data-search>Line search</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" role="status" data-show="note"></p>
+            </form>
+            <div>
+              <h4>Map of the cost</h4>
+              <canvas
+                role="img"
+                aria-label="Contour map with one Gauss-Newton step drawn as an arrow, the downhill direction, and a square at the chosen fraction of the step"
+              ></canvas>
+              <p class="hint">
+                Drag the circle, or focus the map and use the arrow keys. The blue arrow is the full
+                step, and the black square is the part you take.
+              </p>
+            </div>
+            <div class="wide" data-plot="cost"></div>
+          </div>
+        </section>
+
+        <h2 id="local-minima">Two valleys</h2>
+
+        <p>
+          Damping and a line search make sure that each step helps. They can't tell you whether you
+          are heading for the right place. Every method on this page only knows about the ground
+          around it, so it ends at the bottom of whichever valley it walks into.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Local minimum - </strong>A point where every small change makes the cost higher,
+            even though there may be a better point somewhere else
+          </p>
+        </aside>
+        <p>
+          That makes the first guess part of the method. If the arm starts with its elbow down, it
+          will most likely finish with its elbow down, and no amount of careful stepping gets it
+          over the ridge. Planners deal with this by starting from several guesses, or by getting a
+          good one from another method, such as a
+          <a href="rrt-connect.html">path search</a>.
+        </p>
+        <p>
+          Now put it all together. Below, both methods start from the same pose. Gradient descent
+          uses a fixed step size of 0.2, and Gauss-Newton uses your damping, without a line search,
+          so nothing catches a bad step. A run is stopped as diverged if a joint goes past half a
+          turn (180°) either way.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Find a starting point from which Gauss-Newton ends in the
+          wrong valley. Then find one from which it diverges, and make that same run settle by
+          changing only the damping.
+        </p>
+
+        <section class="demo" id="descent-demo" aria-label="Race to the bottom">
+          <h3>Race to the bottom</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Map of the cost</h4>
+              <canvas
+                role="img"
+                aria-label="Contour map with two valleys and the paths of gradient descent and Gauss-Newton from a shared starting point"
+              ></canvas>
+              <p class="hint">
+                Drag the circle to choose the start, or focus the map and use the arrow keys. Blue
+                line with dots: Gauss-Newton. Dashed orange line with squares: gradient descent.
+              </p>
+            </div>
+            <div>
+              <h4>The arm</h4>
+              <canvas
+                role="img"
+                aria-label="The arm at the start in grey, and where each method has brought it"
+              ></canvas>
+              <p class="hint">
+                Grey: the start. Thin blue: Gauss-Newton. Thick orange: gradient descent.
+              </p>
+            </div>
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Damping <output data-show="damping"></output>
+                <input type="range" name="damping" min="0" max="40" step="1" value="0" />
+              </label>
+              <label><input type="checkbox" name="newton" checked /> Show Gauss-Newton</label>
+              <label><input type="checkbox" name="descent" checked /> Show gradient descent</label>
+              <button type="button" data-play>Run</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Where they end</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Method</th>
+                    <th scope="col">Result</th>
+                    <th scope="col">Cost (m²)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Gauss-Newton</th>
+                    <td data-show="newton"></td>
+                    <td data-show="newton-cost"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Gradient descent</th>
+                    <td data-show="descent"></td>
+                    <td data-show="descent-cost"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="wide" data-plot="cost"></div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          Poses where the arm is nearly straight or folded back on itself, with the elbow close to
+          0° or 180°, are good places to look for diverging runs. There, turning either joint moves
+          the tip in almost the same direction, so \(J^T J\) says very little about how to move it
+          the other way. Notice also what damping costs. Runs that were fine without it now need
+          many more steps.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> plans fast motions for robot arms.
+          Its unknowns are the points that shape the motion, plus its duration, which easily makes a
+          hundred of them. There is no map to look at, but the steps are the same ones you just
+          took. You can read them in
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/optimizer.cpp#L133"
+            >Optimizer::minimize</a
+          >:
+        </p>
+        <ol>
+          <li>Work out the cost, its gradient, and the Gauss-Newton curvature.</li>
+          <li>
+            Solve for a damped step. If the equations have no proper solution, multiply the damping
+            by 10 and try again. The damping added to each unknown grows with its own curvature, so
+            that metres, radians and time are treated fairly.
+          </li>
+          <li>
+            Search along the step, with at most five tries, using the acceptance rule and the
+            shortening rule from the demo above.
+          </li>
+          <li>
+            Adjust the damping. After taking more than half of a step, divide it by 5. After a
+            shorter one, double it. If no length was good enough, multiply it by 30 and solve again.
+          </li>
+          <li>Stop after 12 steps, or once the cost falls by less than 0.03%.</li>
+        </ol>
+        <p>
+          So you don't have to find the right damping by hand, as you did here. The optimizer raises
+          it when steps fail and lowers it when they work.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+
+        <p>In this tutorial, you saw how an optimizer improves a guess:</p>
+        <ul>
+          <li>A cost made of squared residuals turns "how wrong is this?" into one number</li>
+          <li>The gradient points uphill, so gradient descent walks the other way</li>
+          <li>Curvature says how far to go, and Gauss-Newton gets it from first derivatives</li>
+          <li>Damping and a line search keep a step from going further than it can be trusted</li>
+          <li>The first guess decides which valley you end in</li>
+        </ul>
+        <p>
+          Our elbow only preferred to stay clear of the bench. In the wrong valley, it settled for
+          being too low, because that was cheaper than missing the target by more. Real robots have
+          limits that are not up for negotiation. The
+          <a href="augmented-lagrangian.html">next tutorial</a> shows how to make an optimizer
+          respect them.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

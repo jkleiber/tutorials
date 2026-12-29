@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Banded Linear Systems and Cholesky</title>
+    <meta
+      name="description"
+      content="Watch a Cholesky factorization cell by cell, count its operations, and see why neighbours make a planner fast."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/banded-systems.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Banded Linear Systems and Cholesky</h1>
+
+        <h2 id="introduction">Introduction</h2>
+
+        <p>Why can a planner solve for hundreds of unknowns so quickly?</p>
+        <p>
+          In the last two tutorials, an optimizer moved an arm with two joints. Each step came from
+          a small set of equations, which we solved without giving it a thought. A whole motion has
+          a lot more unknowns: six joints at thirty moments is 180 of them. The equations grow with
+          them, and the optimizer has to solve them again for every step it takes.
+        </p>
+        <p>
+          In this tutorial, we will see where the equations come from, solve them the way a computer
+          does, and count the work. Then we will use a property that motions have, and most sets of
+          equations don't, to skip nearly all of it.
+        </p>
+
+        <h2 id="equations">Every step ends in equations</h2>
+
+        <p>
+          Remember how a <a href="gauss-newton.html">Gauss-Newton</a> step is found. We replace the
+          cost by a bowl and go to its lowest point. At the lowest point, the slope is zero for each
+          unknown. That gives one equation for each unknown, and together they are written as \[ A x
+          = b \] Here \(x\) is the list of unknowns, \(A\) is a table of numbers with one row for
+          each equation, and \(b\) is the list of right-hand sides. For a Gauss-Newton step, \(A\)
+          is \(J^T J\) plus the damping, and \(b\) is \(-J^T r\).
+        </p>
+        <p>
+          The number in row \(i\) and column \(j\) says how strongly unknowns \(i\) and \(j\) are
+          tied together by the cost. If no single part of the cost contains both, that number is
+          zero.
+        </p>
+        <p>
+          Let's look at one. The circles below are ten heights that you wish for. The blue path
+          tries to stay close to them, but it also pays for being rough. Finding the best compromise
+          means solving ten equations for ten heights, which happens again every time you move a
+          circle.
+        </p>
+
+        <section class="demo" id="path-demo" aria-label="A path made of equations">
+          <h3>A path made of equations</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Path</h4>
+              <canvas
+                role="img"
+                aria-label="Ten draggable heights and a smooth path that passes near them"
+              ></canvas>
+              <p class="hint">
+                Drag a circle up or down, or focus the drawing and use the arrow keys. N selects the
+                next circle.
+              </p>
+            </div>
+            <div>
+              <h4>The matrix A</h4>
+              <canvas
+                role="img"
+                aria-label="Ten by ten matrix with entries only near its diagonal, and the row of the selected point highlighted"
+              ></canvas>
+            </div>
+            <form class="wide">
+              <label>
+                What counts as rough
+                <select name="order">
+                  <option value="1">Slope</option>
+                  <option value="2" selected>Bending</option>
+                  <option value="3">Change in bending</option>
+                </select>
+              </label>
+              <label>
+                Price of roughness <output for="weight"></output>
+                <input
+                  type="range"
+                  name="weight"
+                  min="1"
+                  max="9"
+                  step="1"
+                  value="2"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-show="row"></p>
+            </form>
+          </div>
+        </section>
+
+        <p>
+          Moving a circle changes the path nearby, and even a little further away. But look at the
+          matrix. Slope compares two neighbouring points, bending compares three, and a change in
+          bending compares four. So each point is only tied directly to a few points next to it, and
+          everything far from the diagonal is zero.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Banded matrix - </strong>A matrix whose entries are all zero, except close to
+            its diagonal
+          </p>
+          <p>
+            The bandwidth \(w\) is how far from the diagonal the entries reach. In the demo it is 1,
+            2 or 3. A matrix with a bandwidth of 1 has three filled diagonals: the main one, and one
+            on each side.
+          </p>
+        </aside>
+
+        <h2 id="cholesky">Cholesky: two easy problems instead of a hard one</h2>
+
+        <p>
+          Forget the band for a moment. How do you solve a set of equations at all? Some are easy.
+          If the first equation has only one unknown in it, you can solve it straight away. If the
+          second has that one plus one more, you can fill in what you know and solve that too, and
+          so on. A matrix like this is called triangular, because everything on one side of its
+          diagonal is zero.
+        </p>
+        <p>
+          Ours isn't triangular. But it is special in two ways. It is symmetric, since point 3 is
+          tied to point 4 as strongly as 4 is to 3. And it belongs to a real bowl, one that goes up
+          in every direction, which is called positive definite. Every matrix like that can be split
+          into a triangular matrix times its own mirror image: \[ A = L L^T \] This is the Cholesky
+          factorization. You can think of \(L\) as the square root of \(A\).
+        </p>
+        <p>
+          With \(L\) in hand, \(A x = b\) becomes \(L (L^T x) = b\). Give the part in brackets a
+          name, \(y\), and there are two easy problems. First solve \(L y = b\) from the top down,
+          then \(L^T x = y\) from the bottom up. Go through one by hand:
+        </p>
+
+        <section class="demo" id="substitution-demo" aria-label="Down, then up again">
+          <h3>Down, then up again</h3>
+          <div class="demo-grid">
+            <form>
+              <h4 data-show="phase"></h4>
+              <p role="status" data-show="note"></p>
+              <button type="button" data-step>Next unknown</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <table class="equations">
+                <thead>
+                  <tr>
+                    <th scope="colgroup" colspan="4">Coefficients</th>
+                    <th scope="col" data-show="unknown"></th>
+                    <th scope="col" data-show="right"></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          What remains is finding \(L\). It is filled in row by row. To get the entry in row \(i\)
+          and column \(j\), start with the same entry of \(A\). Then go along rows \(i\) and \(j\)
+          of \(L\), as far as column \(j\), multiply the entries in pairs, and subtract each
+          product: \[ L_{ij} = \frac{1}{L_{jj}} \left( A_{ij} - \sum_{k=1}^{j-1} L_{ik} L_{jk}
+          \right) \] On the diagonal, take the square root of the part in brackets instead of
+          dividing. If that part isn't positive, there is no square root to take. Then the matrix
+          wasn't positive definite, which tells an optimizer that it needs more damping.
+        </p>
+
+        <h2 id="counting">Counting the work</h2>
+
+        <p>
+          Now bring the band back. If row \(i\) of \(A\) starts with zeros, then row \(i\) of \(L\)
+          starts with the same zeros, because there is nothing to subtract from them. So \(L\) fits
+          inside the band as well. We don't have to calculate the cells outside it, and we don't
+          have to multiply by them either.
+        </p>
+        <p>
+          Below, the same matrix is factorized twice, at the same number of operations per second.
+          On the left, the computer doesn't know about the band and works out every cell. On the
+          right, it does. An operation is one multiply-and-subtract, one division or one square
+          root, and every one of them is really counted while it is done.
+        </p>
+
+        <section class="demo" id="factor-demo" aria-label="Filling in the factor">
+          <h3>Filling in the factor</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>As a full matrix</h4>
+              <canvas
+                role="img"
+                aria-label="Matrix grid in which every cell of the lower triangle is filled in, one after another"
+              ></canvas>
+            </div>
+            <div>
+              <h4>As a band</h4>
+              <canvas
+                role="img"
+                aria-label="Matrix grid in which only the cells of the band are filled in, one after another"
+              ></canvas>
+            </div>
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Size (number of unknowns) <output for="size"></output>
+                <input
+                  type="range"
+                  name="size"
+                  min="4"
+                  max="24"
+                  step="1"
+                  value="12"
+                  data-digits="0"
+                />
+              </label>
+              <label>
+                Bandwidth <output for="bandwidth"></output>
+                <input
+                  type="range"
+                  name="bandwidth"
+                  min="1"
+                  max="23"
+                  step="1"
+                  value="2"
+                  data-digits="0"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="button" class="secondary" data-step>One cell</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint">
+                Pale blue: entries of A. Solid blue: finished entries of L. Orange with a dot: the
+                entries being multiplied for the cell with the red frame.
+              </p>
+            </form>
+            <div>
+              <h4>Operations</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col"></th>
+                    <th scope="col">Full</th>
+                    <th scope="col">Banded</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Done so far</th>
+                    <td data-show="full-now"></td>
+                    <td data-show="band-now"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Finding L</th>
+                    <td data-show="full-factor"></td>
+                    <td data-show="band-factor"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Down and up again</th>
+                    <td data-show="full-substitute"></td>
+                    <td data-show="band-substitute"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Whole solve</th>
+                    <td data-show="full-total"></td>
+                    <td data-show="band-total"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <p class="hint">
+                The full solve takes <span data-show="ratio"></span> as many operations as the
+                banded one.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          In the full matrix, the work for a cell grows as you go down and to the right, because the
+          rows to multiply get longer. In the band, every row takes the same work once you are past
+          the first few. That difference decides everything:
+        </p>
+        <ul>
+          <li>
+            A full matrix with \(n\) unknowns has about \(n^2 / 2\) cells to fill, with up to \(n\)
+            products each. All together, that is about \(n^3 / 6\) operations for a large matrix.
+            Twice the unknowns is eight times the work.
+          </li>
+          <li>
+            A band has \(n\) rows of at most \(w + 1\) cells, with at most \(w\) products each. That
+            is about \(n w^2 / 2\) operations if the band is not too narrow. Twice the unknowns is
+            only twice the work.
+          </li>
+        </ul>
+
+        <section class="demo" id="growth-demo" aria-label="Twice the size">
+          <h3>Twice the size</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Size (number of unknowns) <output for="size"></output>
+                <input
+                  type="range"
+                  name="size"
+                  min="20"
+                  max="200"
+                  step="20"
+                  value="100"
+                  data-digits="0"
+                />
+              </label>
+              <label>
+                Bandwidth <output for="bandwidth"></output>
+                <input
+                  type="range"
+                  name="bandwidth"
+                  min="1"
+                  max="50"
+                  step="1"
+                  value="3"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Operations for a whole solve</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Unknowns</th>
+                    <th scope="col">Full</th>
+                    <th scope="col">Banded</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row" data-show="half"></th>
+                    <td data-show="full-half"></td>
+                    <td data-show="band-half"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row" data-show="size"></th>
+                    <td data-show="full-size"></td>
+                    <td data-show="band-size"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Growth</th>
+                    <td data-show="full-growth"></td>
+                    <td data-show="band-growth"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="wide" data-plot="growth"></div>
+          </div>
+        </section>
+
+        <h2 id="order">The order matters</h2>
+
+        <p>
+          The band didn't come from the problem alone. It also came from numbering the points along
+          the path. The numbering is our choice: swapping two unknowns only swaps two rows and two
+          columns, and the solution stays the same. With a bad order, neighbours end up far apart,
+          and the band is as wide as the matrix.
+        </p>
+        <p>
+          Worse, zeros inside a wide band don't stay zero. If two unknowns both share a cost with an
+          earlier one, they become tied to each other as soon as that earlier one has been dealt
+          with. A new entry that appears in \(L\) where \(A\) had a zero is called fill-in.
+        </p>
+        <p>
+          The puzzle below has two joints, A and B, at four moments, so A3 is joint A at moment 3. A
+          line joins two unknowns if they share a cost. The circles show each unknown's place in the
+          order. Pick one unknown in the row of buttons, then another, and they trade places.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Reorder the unknowns until the matrix is a narrow band, with
+          a bandwidth of 2.
+        </p>
+
+        <section class="demo" id="order-demo" aria-label="Untangle the matrix">
+          <h3>Untangle the matrix</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Order of the unknowns</h4>
+              <ol class="order"></ol>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Bandwidth</th>
+                    <td data-show="width"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Cells of fill-in</th>
+                    <td data-show="fill"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Operations for a banded solve</th>
+                    <td data-show="total"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Swaps</th>
+                    <td data-show="swaps"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+              <h4 class="spaced">Which unknowns share a cost</h4>
+              <canvas
+                role="img"
+                aria-label="Network of eight unknowns in two rows of four, with lines between those that share a cost and the place of each in the order"
+              ></canvas>
+              <p class="hint">
+                The circles show each unknown's place in the order. Thick red lines join those that
+                are furthest apart.
+              </p>
+            </form>
+            <div>
+              <h4>The matrix in this order</h4>
+              <canvas
+                role="img"
+                aria-label="Matrix of the eight unknowns in the current order, with its entries, its fill-in and its band"
+              ></canvas>
+              <p class="hint">
+                Solid blue: the diagonal and the entries below it. Pale blue: their mirror image.
+                Orange with a dot: fill-in. Grey: zeros inside the band.
+              </p>
+            </div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          If you are stuck, think about what the lines mean. An unknown is only tied to the moment
+          before and the moment after. So the order that works is the order of time: everything at
+          the first moment, then everything at the second, and so on. This is how motion planners
+          number their unknowns, and with \(d\) joints tied across a few moments, the bandwidth is a
+          small multiple of \(d\), however long the motion is.
+        </p>
+
+        <h2 id="arrow">One unknown that touches everything</h2>
+
+        <p>
+          There is one more unknown in many motion problems, and it spoils this nice picture. If the
+          planner may choose how long the motion takes, the duration is an unknown as well. A
+          different duration changes the speed at every moment, so it shares a cost with every other
+          unknown. No order puts it close to all of them.
+        </p>
+        <p>
+          It still matters where it goes. Put it first, and everything after it is tied together
+          through it, so the whole matrix fills in. Put it last, and nothing comes after it, so
+          nothing fills in. The matrix then looks like an arrow pointing down and to the right.
+        </p>
+
+        <section class="demo" id="arrow-demo" aria-label="First or last">
+          <h3>First or last?</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>The matrix</h4>
+              <canvas
+                role="img"
+                aria-label="Banded matrix with one full row and column for the shared unknown"
+              ></canvas>
+            </div>
+            <div>
+              <h4>Its factor</h4>
+              <canvas
+                role="img"
+                aria-label="The triangular factor of the matrix, with fill-in marked by dots"
+              ></canvas>
+            </div>
+            <form>
+              <h4>The duration is</h4>
+              <label
+                ><input type="radio" name="place" value="first" checked /> the first unknown</label
+              >
+              <label><input type="radio" name="place" value="last" /> the last unknown</label>
+              <label>
+                Other unknowns <output for="size"></output>
+                <input
+                  type="range"
+                  name="size"
+                  min="5"
+                  max="24"
+                  step="1"
+                  value="11"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint">Green: entries of the duration. Orange with a dot: fill-in.</p>
+            </form>
+            <div>
+              <h4>Counts</h4>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Cells of fill-in</th>
+                    <td data-show="fill"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Operations to find this factor</th>
+                    <td data-show="work"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Whole solve, as a full matrix</th>
+                    <td data-show="full"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Whole solve, band and duration apart</th>
+                    <td data-show="arrow"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          In practice, we don't even store the arrow as one matrix. We keep the band \(B\), the
+          column \(c\) that ties it to the duration \(t\), and the corner entry \(e\): \[
+          \begin{bmatrix} B &amp; c \\ c^T &amp; e \end{bmatrix} \begin{bmatrix} x \\ t
+          \end{bmatrix} = \begin{bmatrix} r \\ s \end{bmatrix} \] Then ask two questions that only
+          need the band. What would the solution be if the duration didn't change? And how does the
+          solution move for each unit that the duration changes?
+        </p>
+        <ol>
+          <li>Solve \(B u = r\). This is the answer for \(t = 0\).</li>
+          <li>
+            Solve \(B v = c\). For each unit of \(t\), the answer moves by \(-v\), so \(x = u - t
+            v\).
+          </li>
+          <li>
+            Put that in the last equation. Only \(t\) is left in it: \[ t = \frac{s - c^T u}{e - c^T
+            v} \]
+          </li>
+        </ol>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Schur complement - </strong>What is left of one part of a matrix after the other
+            unknowns have been solved for and filled in
+          </p>
+          <p>
+            Here it is the single number \(e - c^T v\). It is the curvature that the cost has along
+            the duration, once all the other unknowns are allowed to adjust. It must be positive,
+            for the same reason as the numbers under the square roots.
+          </p>
+        </aside>
+        <p>
+          The band only has to be factorized once, and each of the two questions is a trip down and
+          up again. So one unknown that touches everything costs very little extra.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a>, a planner for robot arms, does all
+          of this in a class called
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/include/swoop/internal/banded.hpp"
+            >ArrowSystem</a
+          >. It stores only the lower half of the band, one row after another. Its
+          <code>solve</code> adds the damping to the diagonal, factorizes the band row by row, and
+          finds the duration with a Schur complement. If a number under a square root, or the Schur
+          complement, isn't positive, it returns false, and the optimizer tries again with more
+          damping.
+        </p>
+        <p>
+          The other unknowns are control points, ordered by time and then by joint. Each cost
+          involves at most four control points in a row, so with \(d\) joints the bandwidth is \(4d
+          - 1\). For six joints and the default of 32 segments, that makes 174 unknowns and a
+          bandwidth of 23, plus the duration. The code behind this page, which works the same way,
+          needs about 64,000 operations for that. As a full matrix, it would be about 939,000, for
+          every single step of the optimizer. And a motion of twice as many segments would make that
+          difference about four times larger.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+
+        <p>In this tutorial, you saw how a planner gets through its equations so quickly:</p>
+        <ul>
+          <li>Each optimizer step ends in a set of linear equations</li>
+          <li>
+            Cholesky splits the matrix into two triangles, which are easy to solve one after the
+            other
+          </li>
+          <li>
+            If unknowns only affect their neighbours, the matrix is a band, and so is its factor
+          </li>
+          <li>
+            The work grows with the cube of the size for a full matrix, but in proportion to it for
+            a band
+          </li>
+          <li>The band depends on the order, and time is a good order for a motion</li>
+          <li>
+            An unknown that touches everything goes last, and is handled with a Schur complement
+          </li>
+        </ul>
+        <p>
+          That was the last missing piece. In the
+          <a href="trajectory-optimization.html">next tutorial</a>, the cost, the limits and this
+          solver work together to plan a fast and safe motion.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

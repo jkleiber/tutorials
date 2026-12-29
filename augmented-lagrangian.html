@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Constraints and the Augmented Lagrangian</title>
+    <meta
+      name="description"
+      content="Make an optimizer respect limits: compare a plain penalty with multipliers that raise the price of a broken limit."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/augmented-lagrangian.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Constraints and the Augmented Lagrangian</h1>
+
+        <h2 id="introduction">Introduction</h2>
+
+        <p>How do you make an optimizer respect limits instead of just preferring to?</p>
+        <p>
+          In the <a href="gauss-newton.html">previous tutorial</a>, we gave a robot arm a cost and
+          let Gauss-Newton walk downhill on it. The elbow was supposed to stay clear of the bench,
+          but that was only one more term in the cost. When it got in the way of reaching the
+          target, the optimizer traded some of it away. That is fine for a preference. It is not
+          fine for a wall, or for a motor that burns out above a certain current.
+        </p>
+        <p>
+          In this tutorial, we will first say precisely what a limit is. Then we will try the
+          obvious fix, a large penalty, and see why it disappoints. Finally we will let the
+          optimizer learn the right price for each limit, which is what the long name in the title
+          comes down to.
+        </p>
+
+        <h2 id="constraints">Limits, written down</h2>
+
+        <p>
+          There are two kinds of limit. Some leave you a whole area to move in: stay left of the
+          wall, turn no faster than this. Others leave you no choice at all: stay on the rail, end
+          exactly at the goal.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Constraint - </strong>A condition that a solution must meet, whatever it does to
+            the cost
+          </p>
+          <p>
+            An inequality constraint is written as \[ g(q) \le 0 \] where \(g\) measures how far
+            past the limit you are. For a wall at 0.8 m, \(g\) is the position of the tip minus 0.8.
+            If it is negative you have room to spare, and if it is positive the limit is broken. An
+            equality constraint is written as \(h(q) = 0\).
+          </p>
+          <p>
+            <strong>Active constraint - </strong>An inequality that the best solution is pressed
+            against, so that \(g(q) = 0\)
+          </p>
+        </aside>
+        <p>
+          Most limits don't matter most of the time. A wall on the other side of the room changes
+          nothing about where you want to stand. In the demo below, the robot goes to the allowed
+          place closest to the point you wish for. Drag the wish around, and watch when each limit
+          starts to push back. The orange arrow is that push.
+        </p>
+
+        <section class="demo" id="active-demo" aria-label="When a limit matters">
+          <h3>When a limit matters</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Limits</h4>
+              <label>
+                <input type="radio" name="kind" value="walls" checked /> Stay inside (inequalities)
+              </label>
+              <label>
+                <input type="radio" name="kind" value="rail" /> Stay on the rail (equality)
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Wall</th>
+                    <td data-show="wall"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Ceiling</th>
+                    <td data-show="ceiling"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Rail</th>
+                    <td data-show="rail"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Room</h4>
+              <canvas
+                role="img"
+                aria-label="A robot at the allowed point nearest to a wish, with a wall and a ceiling or a rail, and an arrow for the push of the active limits"
+              ></canvas>
+              <p class="hint">Drag the wish, or focus the drawing and use the arrow keys.</p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          Two things are worth noticing. An inequality can only push you back inside, and it doesn't
+          push at all until you reach it. An equality is always active and can push either way. If
+          we knew in advance which limits would be active, we could treat those as equalities and
+          forget the rest. We usually don't, so the method has to find out.
+        </p>
+
+        <h2 id="penalties">Penalties: soft or stiff</h2>
+
+        <p>
+          Our tools from the last tutorial only know how to lower a cost. So the simplest idea is to
+          make breaking a limit cost something. Inside the limit, add nothing. Outside, add the
+          square of the violation, times a weight \(\mu\) (the Greek letter mu): \[ C(q) +
+          \tfrac{1}{2} \mu \max(0,\, g(q))^2 \] It is a sum of squares again, so Gauss-Newton can be
+          used without any change.
+        </p>
+        <p>
+          Here is the trouble. Exactly at the limit, the penalty is zero and so is its slope. It
+          doesn't push at all. The cost still pulls, so the solution slides past the limit, until
+          the penalty has grown steep enough to balance the pull. If the pull at the limit is as
+          strong as it is for a wish 1 m behind it, the solution ends up \[ \frac{1}{1 + \mu} \]
+          metres on the wrong side. A plain penalty is always a little broken.
+        </p>
+        <p>
+          We can make "a little" as small as we like with a larger weight. But look at what that
+          does to the map. The forbidden side turns into a cliff, and the way to the lowest point
+          becomes a narrow ledge along it. Gradient descent has to take tiny steps so that it
+          doesn't bounce off.
+        </p>
+
+        <section class="demo" id="penalty-demo" aria-label="How heavy a penalty">
+          <h3>How heavy a penalty?</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Penalty weight <output data-show="weight"></output>
+                <input type="range" name="weight" min="0" max="30" step="1" value="3" />
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Distance past the limit</th>
+                    <td data-show="violation"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Steps of gradient descent</th>
+                    <td data-show="steps"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint">
+                The step size is the largest one that is safe everywhere on the map. The steps are
+                counted until the path is within 0.001 m of the lowest point.
+              </p>
+            </form>
+            <div>
+              <h4>Map of cost plus penalty</h4>
+              <canvas
+                role="img"
+                aria-label="Contour map with a hatched forbidden half, the path of gradient descent, and the place where it ends just past the limit"
+              ></canvas>
+            </div>
+            <div class="wide" data-plot="slice"></div>
+          </div>
+        </section>
+
+        <p>
+          The violation and the work pull in opposite directions. Ten times the weight gives a tenth
+          of the violation, for about ten times the steps. Gauss-Newton copes much better, because
+          it measures the curvature, but it isn't immune. When the edge of the forbidden region is
+          curved, its straight-line model of the limit only holds for a short distance, and a stiff
+          penalty punishes every small mistake. The line search then cuts the steps short.
+        </p>
+
+        <h2 id="multipliers">Multipliers: finding the right price</h2>
+
+        <p>
+          What we need is something that pushes at the limit itself, without having to break it
+          first. Imagine a shop with one item that everybody wants. If too many people line up, the
+          owner raises the price a bit and looks again the next day. As long as there is a queue,
+          the price keeps going up. When the queue is gone, the price stays where it is. The owner
+          never had to calculate the right price. It was found by reacting to what was left over.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Multiplier - </strong>The price of breaking a limit, in units of cost for each
+            unit of violation
+          </p>
+          <p>
+            Call it \(m\). It starts at zero. After each solution, it goes up by the weight times
+            the violation, and it never drops below zero: \[ m_{next} = \max(0,\; m + \mu \, g(q))
+            \] Many books call the multiplier \(\lambda\). We don't, because \(\lambda\) was the
+            damping in the last tutorial.
+          </p>
+        </aside>
+        <p>
+          The price and the penalty work together. The cost to minimize becomes \[ C(q) +
+          \tfrac{1}{2} \mu \max\left(0,\; g(q) + \frac{m}{\mu}\right)^2 \] which is the same penalty
+          as before, except that it starts pushing \(m / \mu\) before the limit. At the limit
+          itself, it pushes with a strength of exactly \(m\). This function is called the augmented
+          Lagrangian. The Lagrangian is the cost plus price times violation, and it has been
+          augmented with a penalty.
+        </p>
+        <p>
+          The demo has a single unknown. The robot wants to be at the red cross, but isn't allowed
+          past the limit. Each round adds one bar, which shows the push that holds the robot in
+          place. The filled part is paid by the multiplier, so it comes for free. The pale part,
+          with the orange outline, comes from the penalty, and exists only because the robot is past
+          the limit.
+        </p>
+
+        <section class="demo" id="price-demo" aria-label="Raising the price">
+          <h3>Raising the price</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Where the robot wants to be <output for="wish"></output>
+                <input
+                  type="range"
+                  name="wish"
+                  min="-0.5"
+                  max="1"
+                  step="0.05"
+                  value="1"
+                  data-digits="2"
+                  data-unit=" m"
+                />
+              </label>
+              <label>
+                Penalty weight <output for="weight"></output>
+                <input type="range" name="weight" min="0.5" max="10" step="0.5" value="1.5" />
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Rounds</th>
+                    <td data-show="round"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Violation</th>
+                    <td data-show="violation"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Multiplier for the next round</th>
+                    <td data-show="multiplier"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="button" data-step>Next round</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Where the robot ends up</h4>
+              <canvas
+                role="img"
+                aria-label="A line with a limit, the place the robot wants to be, and where it ended after the last round"
+              ></canvas>
+              <h4>What holds it there</h4>
+              <canvas
+                role="img"
+                aria-label="One bar for each round, split into the push of the multiplier and the push of the penalty"
+              ></canvas>
+              <p class="hint">
+                Dashed line: the push needed to hold the robot exactly at the limit.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          In every round, the multiplier takes over the part that the penalty had to pay in the
+          round before. The pale part shrinks, and the violation shrinks with it. The weight never
+          changed. A larger one only makes the price rise faster.
+        </p>
+        <p>
+          Now drag the robot's wish to the left of the limit and press "Next round" a few more
+          times. The robot has no reason to press against the limit any more, so the price drops
+          back to zero. This is how the method finds out which limits are active: the others end up
+          with a price of zero.
+        </p>
+
+        <h2 id="outer-loop">The outer loop</h2>
+
+        <p>
+          We now have two loops, one inside the other. The inner loop is the optimizer you already
+          know. The outer loop is short:
+        </p>
+        <ol>
+          <li>Minimize the cost with the current prices, starting from the last solution.</li>
+          <li>Measure how far each limit is broken.</li>
+          <li>If everything is within tolerance, stop. Otherwise update the prices and repeat.</li>
+        </ol>
+        <p>
+          Let's give it to the arm. The target is now behind a wall, 0.3 m past the furthest point
+          that the tip may reach. On the map, the hatched region holds every pose with the tip
+          behind the wall. Both valleys have their lowest point in there, so the wall will be active
+          whichever one you end in.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Meet the limit to 0.001 m with a plain penalty, by finding a
+          large enough weight. Then meet it again with multipliers, using at most a tenth of that
+          weight.
+        </p>
+
+        <section class="demo" id="limit-demo" aria-label="Keep the arm out">
+          <h3>Keep the arm out</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Map with a forbidden region</h4>
+              <canvas
+                role="img"
+                aria-label="Contour map of the cost against joint angles, with a hatched forbidden region and the path of each round"
+              ></canvas>
+              <p class="hint">
+                Drag the circle to choose the start, or focus the map and use the arrow keys. The
+                colour of the path changes with each round.
+              </p>
+            </div>
+            <div>
+              <h4>The arm</h4>
+              <canvas
+                role="img"
+                aria-label="Two-joint arm on a bench reaching for a target behind a wall"
+              ></canvas>
+            </div>
+            <form>
+              <h4>Controls</h4>
+              <label>
+                <input type="radio" name="method" value="penalty" checked /> Plain penalty
+              </label>
+              <label>
+                <input type="radio" name="method" value="multipliers" /> Augmented Lagrangian
+              </label>
+              <label>
+                Penalty weight <output data-show="weight"></output>
+                <input type="range" name="weight" min="0" max="40" step="1" value="10" />
+              </label>
+              <label>
+                <input type="checkbox" name="penalized" /> Include the penalty in the map
+              </label>
+              <button type="button" data-step>Solve</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Rounds, with the multiplier as price</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Round</th>
+                    <th scope="col">Violation (m)</th>
+                    <th scope="col">Price after</th>
+                    <th scope="col">Steps</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+              <p class="hint" data-show="total"></p>
+            </div>
+            <div>
+              <h4>Violation after each round (m)</h4>
+              <canvas
+                role="img"
+                aria-label="Bars of the violation after each round on a logarithmic scale, with the allowed 0.001 m marked"
+              ></canvas>
+              <p class="hint">Each grid line is ten times the one before.</p>
+            </div>
+            <div data-plot="multiplier"></div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          In the elbow-up valley, a plain penalty leaves the tip \(0.3 / (1 + \mu)\) metres behind
+          the wall, so it needs a weight of 299 or more. With multipliers, each round divides the
+          violation by about \(1 + \mu\) instead. With a weight of 10, three rounds are enough.
+          Compare the steps as well, and try a plain penalty with a weight of 10000.
+        </p>
+        <p>
+          The multiplier settles close to 0.3 in that valley. This is a real quantity: it says how
+          much the cost would drop for each metre that you moved the wall back. If you ever wonder
+          which limit is holding a robot back the most, look for the highest price.
+        </p>
+
+        <h2 id="checking">Tolerances, and checking afterwards</h2>
+
+        <p>
+          The violation gets smaller every round, but it doesn't have to reach zero. So we choose a
+          tolerance, such as our 0.001 m, and stop there. Since the result can be off by that much,
+          it makes sense to plan for slightly less than the real limit. If a joint may turn at 100
+          degrees per second, plan for 99.
+        </p>
+        <p>
+          The tolerance only covers what the optimizer was told about, though. A motion is a curve,
+          and the optimizer looks at a limited number of points along it. Below, a path leads over a
+          round post. All of its points are clear of the post, so an optimizer that only knows about
+          the points would call this finished.
+        </p>
+
+        <section class="demo" id="check-demo" aria-label="Clear at every point">
+          <h3>Clear at every point</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Points around the post <output for="count"></output>
+                <input
+                  type="range"
+                  name="count"
+                  min="3"
+                  max="24"
+                  step="1"
+                  value="4"
+                  data-digits="0"
+                />
+              </label>
+              <label>
+                Extra room asked for <output for="margin"></output>
+                <input
+                  type="range"
+                  name="margin"
+                  min="0"
+                  max="60"
+                  step="1"
+                  value="0"
+                  data-digits="0"
+                  data-unit=" mm"
+                />
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">At the points</th>
+                    <td data-show="points"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Along the whole path</th>
+                    <td data-show="between"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Path over a post with a radius of 1 m</h4>
+              <canvas
+                role="img"
+                aria-label="A path of straight lines over a round post, with a ring where it cuts into the post"
+              ></canvas>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          More points help, and so does asking for some extra room. But neither proves anything.
+          That is the job of a separate check, which looks at the finished motion, between the
+          points too, and against the real limits. It should not reuse the optimizer's own idea of
+          success. If the optimizer has a mistake in it, or was given the wrong question, a check
+          that trusts it will repeat the mistake.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a>, a planner for robot arms, has a
+          constraint for every joint limit, motor limit and pair of shapes that must not touch, at
+          many points along the motion. That adds up to hundreds or thousands of prices, but each
+          one is treated like ours.
+        </p>
+        <ul>
+          <li>
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/optimizer.cpp#L479"
+              >Optimizer::constrain</a
+            >
+            adds the shifted penalty from this page for one limit. If the shifted value is zero or
+            less, it returns early, so an inactive limit costs almost nothing. Violations are
+            divided by the size of the limit, so that one tolerance suits them all.
+          </li>
+          <li>
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/optimizer.cpp#L204"
+              >Optimizer::updateMultipliers</a
+            >
+            is the price update, and returns the largest violation.
+          </li>
+          <li>
+            The outer loop starts with a weight of 10. It only multiplies it by 4, up to 10000,
+            after a round that failed to cut the violation by more than 60%. It gives up when
+            several rounds in a row bring no real progress.
+          </li>
+          <li>
+            It plans to 99% of each speed and motor limit by default, and a collision check looks
+            between the points and asks for more room where the motion cuts a corner. Afterwards,
+            the finished motion is checked again by code that doesn't depend on the optimizer. One
+            that fails is never returned.
+          </li>
+        </ul>
+
+        <h2 id="conclusion">Conclusion</h2>
+
+        <p>In this tutorial, you turned preferences into limits:</p>
+        <ul>
+          <li>A constraint is active when the best solution is pressed against it</li>
+          <li>A plain penalty is always slightly broken, and hard to solve when it is stiff</li>
+          <li>A multiplier is a price that rises for as long as a limit is broken</li>
+          <li>The outer loop solves, updates the prices, and repeats until the tolerance is met</li>
+          <li>The result still deserves a separate check</li>
+        </ul>
+        <p>
+          Every step of the inner loop ends in a set of linear equations. With two unknowns, that is
+          no work at all. With hundreds, it can be most of the work, unless you know a trick. That
+          is the subject of the <a href="banded-systems.html">next tutorial</a>.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

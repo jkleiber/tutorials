@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="532" height="259" viewBox="0 0 532 259">
+  <defs>
+    <pattern id="hatch" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="14" height="14" fill="#f9e3e3" />
+      <path d="M0 0V14" stroke="#e0a3a3" stroke-width="4" />
+    </pattern>
+  </defs>
+  <rect width="532" height="259" fill="#f3f7fd" />
+  <g stroke="#7fa3cc" stroke-width="2">
+    <ellipse cx="385" cy="130" rx="330" ry="215" fill="#e6effb" />
+    <ellipse cx="385" cy="130" rx="250" ry="160" fill="#d6e4f7" />
+    <ellipse cx="385" cy="130" rx="170" ry="108" fill="#c2d8f3" />
+    <ellipse cx="385" cy="130" rx="90" ry="56" fill="#a9caef" />
+  </g>
+  <rect x="300" width="232" height="259" fill="url(#hatch)" opacity="0.8" />
+  <path d="M300 0V259" stroke="#c62828" stroke-width="6" />
+  <path d="M76 58L190 88L352 126L320 130L300 130" fill="none" stroke="#257de0" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+  <circle cx="352" cy="126" r="7" fill="#257de0" />
+  <circle cx="190" cy="88" r="7" fill="#257de0" />
+  <circle cx="76" cy="58" r="12" fill="#fff" stroke="#900101" stroke-width="5" />
+  <path d="M428 118L452 142M452 118L428 142" stroke="#900101" stroke-width="6" stroke-linecap="round" />
+  <path d="M286 130H216" stroke="#f47230" stroke-width="8" />
+  <path d="M192 130L222 114V146Z" fill="#f47230" />
+  <circle cx="300" cy="130" r="13" fill="#1d2129" />
+</svg>

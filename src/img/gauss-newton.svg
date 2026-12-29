@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="532" height="259" viewBox="0 0 532 259">
+  <rect width="532" height="259" fill="#f3f7fd" />
+  <g fill="#dfeafa" stroke="#7fa3cc" stroke-width="2">
+    <path d="M40 150C30 70 120 25 230 40C300 50 330 20 410 30C500 42 520 120 490 180C455 245 350 240 280 215C200 238 60 240 40 150Z" />
+    <path fill="#cbddf5" d="M75 145C70 90 130 65 190 75C245 85 250 170 205 190C150 210 80 200 75 145Z" />
+    <path fill="#cbddf5" d="M305 130C305 80 350 60 410 68C470 78 480 140 455 175C420 210 310 200 305 130Z" />
+    <path fill="#b2d0f2" d="M105 142C105 112 135 98 168 105C205 114 208 155 180 168C145 180 105 175 105 142Z" />
+    <path fill="#b2d0f2" d="M335 130C338 102 370 92 405 99C443 108 445 140 428 158C398 180 332 170 335 130Z" />
+    <path fill="#8fbcec" d="M362 130C364 116 382 111 398 116C416 122 416 138 406 146C390 156 360 150 362 130Z" />
+  </g>
+  <path d="M262 48L296 98L272 118L330 104L310 142L352 120L345 146L372 131" fill="none" stroke="#f47230" stroke-width="4" stroke-linejoin="round" stroke-dasharray="9 6" />
+  <path d="M262 48L350 75L378 118L389 131" fill="none" stroke="#257de0" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+  <g fill="#257de0"><circle cx="350" cy="75" r="7" /><circle cx="378" cy="118" r="7" /></g>
+  <circle cx="389" cy="132" r="9" fill="#1d2129" />
+  <circle cx="262" cy="48" r="12" fill="#fff" stroke="#900101" stroke-width="5" />
+</svg>

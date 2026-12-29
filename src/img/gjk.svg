@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="532" height="259" viewBox="0 0 532 259">
+  <rect width="532" height="259" fill="#f6f7f9" />
+  <g stroke="#e6e8ec" stroke-width="2">
+    <path d="M0 52H532M0 104H532M0 156H532M0 208H532M58 0V259M110 0V259M162 0V259M214 0V259M266 0V259M318 0V259M370 0V259M422 0V259M474 0V259" />
+  </g>
+  <path d="M198 66 338 38 452 92 462 176 350 224 226 180Z" fill="#8b919c" fill-opacity=".22" stroke="#8b919c" stroke-width="4" stroke-linejoin="round" />
+  <path d="M198 66 226 180 350 224Z" fill="#00b894" fill-opacity=".28" />
+  <path d="M350 224 198 66" stroke="#00b894" stroke-width="4" stroke-dasharray="10 9" />
+  <path d="M198 66 226 180" stroke="#00b894" stroke-width="9" stroke-linecap="round" />
+  <g fill="#fff" stroke="#5c6370" stroke-width="4">
+    <circle cx="338" cy="38" r="8" />
+    <circle cx="452" cy="92" r="8" />
+    <circle cx="462" cy="176" r="8" />
+  </g>
+  <g fill="#00b894">
+    <circle cx="198" cy="66" r="12" />
+    <circle cx="226" cy="180" r="12" />
+    <circle cx="350" cy="224" r="12" />
+  </g>
+  <path d="M214 131 93 161" stroke="#900101" stroke-width="6" stroke-linecap="round" />
+  <circle cx="214" cy="131" r="9" fill="#900101" />
+  <path d="M68 156 88 176M88 156 68 176" stroke="#1d2129" stroke-width="7" stroke-linecap="round" />
+  <text x="78" y="214" fill="#1d2129" font-family="sans-serif" font-size="24" font-weight="bold" text-anchor="middle">origin</text>
+</svg>

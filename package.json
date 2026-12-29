@@ -1,5 +1,5 @@
 {
-  "name": "robotics-tutorials",
+  "name": "tutorials",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test"
   },
   "devDependencies": {
     "@fontsource-variable/rubik": "^6.0.0",

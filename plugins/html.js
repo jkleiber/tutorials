@@ -1,8 +1,9 @@
 // Build-time HTML helpers. They also run in the dev server, so pages need no
 // client-side code for shared markup or equations.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import katex from 'katex';
+import { sections } from '../src/tutorials.js';
 
 const transform = (name, handler) => ({
   name,
@@ -35,6 +36,52 @@ export function tableOfContents() {
       return `<ol>${items.join('')}</ol>`;
     }),
   );
+}
+
+/**
+ * Replaces `<!-- @tutorials -->` with the tutorial cards for the home page, and
+ * `<!-- @lesson-nav -->` with links to the previous and next tutorial.
+ */
+export function tutorialLinks(root) {
+  const published = sections
+    .map(({ title, tutorials }) => ({
+      title,
+      tutorials: tutorials.filter(({ slug }) => existsSync(resolve(root, `${slug}.html`))),
+    }))
+    .filter(({ tutorials }) => tutorials.length > 0);
+  const order = published.flatMap(({ tutorials }) => tutorials);
+
+  const card = ({ slug, title, summary, image = `${slug}.svg` }) => `
+    <li><a class="tutorial" href="${slug}.html">
+      <img src="./src/img/${image}" alt="" width="532" height="259">
+      <h3>${title}</h3>
+      <p>${summary}</p>
+    </a></li>`;
+  const cards = published
+    .map(
+      ({ title, tutorials }) =>
+        `<section><h2>${title}</h2><ul class="tutorials">${tutorials.map(card).join('')}</ul></section>`,
+    )
+    .join('');
+
+  const link = (tutorial, rel, label) =>
+    tutorial
+      ? `<a rel="${rel}" href="${tutorial.slug}.html"><span>${label}</span> ${tutorial.title}</a>`
+      : '';
+
+  return {
+    name: 'html-tutorial-links',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, { filename }) {
+        const index = order.findIndex(({ slug }) => slug === basename(filename, '.html'));
+        const lessonNav = `<nav class="lesson-nav" aria-label="More tutorials">${link(order[index - 1], 'prev', 'Previous')}${link(order[index + 1], 'next', 'Next')}</nav>`;
+        return html
+          .replace('<!-- @tutorials -->', () => cards)
+          .replace('<!-- @lesson-nav -->', () => lessonNav);
+      },
+    },
+  };
 }
 
 const ENTITIES = { '&lt;': '<', '&gt;': '>', '&amp;': '&' };

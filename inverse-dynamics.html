@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inverse Dynamics</title>
+    <meta
+      name="description"
+      content="Learn how much torque each joint of a robot arm needs, from gravity, acceleration and speed."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/inverse-dynamics.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Inverse Dynamics</h1>
+
+        <h2 id="introduction">Introduction</h2>
+
+        <p>How much torque does each joint need to make a motion happen?</p>
+        <p>
+          Hold a full water bottle at arm's length. Your shoulder gets tired although nothing is
+          moving. Now swing the bottle up quickly, and your shoulder has to work even harder. The
+          motors of a robot arm are in the same position. Before you ask an arm to make a move, it
+          is good to know whether its motors are strong enough.
+        </p>
+        <p>
+          In this tutorial, we will start with a single weight on a stick, and end with a method
+          that works for an arm with any number of joints. You will need to know how joint angles
+          describe the shape of an arm, which is covered in
+          <a href="forward-kinematics.html">forward kinematics</a>.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Inverse Dynamics - </strong>Working out the forces and torques that a given
+            motion needs
+          </p>
+          <p>
+            It is called inverse because it goes backwards from cause to effect. Forward dynamics
+            asks "if I push like this, how will it move?", and inverse dynamics asks "if I want it
+            to move like this, how must I push?"
+          </p>
+        </aside>
+
+        <h2 id="force-and-torque">Force, mass and torque</h2>
+
+        <p>
+          A <strong>force</strong> is a push or a pull, measured in newtons (N). The
+          <strong>mass</strong> of an object, in kilograms, says how hard it is to get moving. To
+          accelerate a mass \(m\) by \(a\), you need a force:
+        </p>
+        <p>\[ F = m a \]</p>
+        <p>
+          Gravity pulls on everything as well. The pull on a mass is its weight, \(m g\), where \(g
+          = 9.81\) m/s². A 1 kg bag of flour weighs about 10 N.
+        </p>
+        <p>
+          The joints of an arm don't push, though. They turn. The turning effect of a force is
+          called
+          <strong>torque</strong>, and it depends on where the force acts. You know this from doors:
+          pushing next to the hinge hardly does anything, and pushing at the handle opens the door
+          easily.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Torque - </strong>The turning effect of a force about a joint, in newton metres
+            (N·m)
+          </p>
+          <p>
+            It is the force times its <strong>lever arm</strong>, which is the shortest distance
+            from the joint to the line along which the force acts: \[ \tau = F \, d \]
+          </p>
+        </aside>
+        <p>
+          Gravity pulls straight down, so its lever arm is the <em>horizontal</em> distance to the
+          weight. Drag the weight below and watch the red bar. The torque is largest when the arm is
+          level, and it vanishes when the weight is directly above or below the joint. A positive
+          torque turns counterclockwise.
+        </p>
+
+        <section class="demo" id="lever-demo" aria-label="Holding a weight">
+          <h3>Holding a weight</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Mass <output for="mass"></output>
+                <input
+                  type="range"
+                  name="mass"
+                  min="0.5"
+                  max="4"
+                  step="0.1"
+                  value="2"
+                  data-unit=" kg"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout role="status"></p>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                role="img"
+                aria-label="A weight at the end of a light arm, with its horizontal distance from the joint"
+              ></canvas>
+              <p class="hint">Drag the circle, or focus the drawing and use the arrow keys.</p>
+            </div>
+          </div>
+        </section>
+
+        <h2 id="centre-of-mass">Centre of mass</h2>
+
+        <p>
+          A real link isn't a single weight on a stick. Its mass is spread out: a tube here, a motor
+          there. Luckily, gravity acts on it as if all of its mass sat at one point, the
+          <strong>centre of mass</strong>. It is the average position of the mass, where heavy parts
+          count for more: \[ c = \frac{m_1 x_1 + m_2 x_2 + \dots}{m_1 + m_2 + \dots} \]
+        </p>
+        <p>
+          You can find it by balancing. Put a support under the centre of mass, and gravity has no
+          lever arm on either side. Change the two weights below, then drag the support until the
+          beam is level.
+        </p>
+
+        <section class="demo" id="balance-demo" aria-label="Balancing a beam">
+          <h3>Balancing a beam</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Left weight <output for="left"></output>
+                <input
+                  type="range"
+                  name="left"
+                  min="0"
+                  max="4"
+                  step="0.1"
+                  value="1"
+                  data-unit=" kg"
+                />
+              </label>
+              <label>
+                Right weight <output for="right"></output>
+                <input
+                  type="range"
+                  name="right"
+                  min="0"
+                  max="4"
+                  step="0.1"
+                  value="3"
+                  data-unit=" kg"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout role="status"></p>
+            </form>
+            <div>
+              <h4>Beam</h4>
+              <canvas
+                role="img"
+                aria-label="A beam with a weight at each end, resting on a movable support"
+              ></canvas>
+              <p class="hint">
+                Drag the support, or focus the drawing and use the arrow keys. The beam itself
+                weighs 1 kg.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <h2 id="moment-of-inertia">Moment of inertia</h2>
+
+        <p>
+          The centre of mass is enough to find the torque for holding still. To make something turn
+          faster, we need one more thing: how hard it is to turn.
+        </p>
+        <p>
+          This depends on more than mass. When a bar spins, a weight far from the middle has to move
+          faster than one close to it, and the torque that pushes it has less leverage out there. So
+          distance counts twice, and doubling the distance makes a weight four times as hard to
+          turn.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Moment of Inertia - </strong>How hard it is to change how fast something turns,
+            in kg·m²
+          </p>
+          <p>
+            For small weights at distances \(r_1, r_2, \dots\) from the axis, it is \[ I = m_1 r_1^2
+            + m_2 r_2^2 + \dots \] and it plays the part of mass in the turning version of \(F =
+            ma\), with \(\alpha\) for the angular acceleration: \[ \tau = I \alpha \]
+          </p>
+        </aside>
+        <p>
+          Below, two bars get the same torque and carry the same weights, 1 kg on each side. The
+          only difference is how far out the weights sit. Which one wins?
+        </p>
+
+        <section class="demo" id="inertia-demo" aria-label="Same torque, same mass">
+          <h3>Same torque, same mass</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Distance of the weights</h4>
+              <label>
+                Near bar <output for="near"></output>
+                <input
+                  type="range"
+                  name="near"
+                  min="0.1"
+                  max="0.4"
+                  step="0.01"
+                  value="0.2"
+                  data-digits="2"
+                  data-unit=" m"
+                />
+              </label>
+              <label>
+                Far bar <output for="far"></output>
+                <input
+                  type="range"
+                  name="far"
+                  min="0.1"
+                  max="0.4"
+                  step="0.01"
+                  value="0.4"
+                  data-digits="2"
+                  data-unit=" m"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div>
+              <h4>Bars, seen from above</h4>
+              <canvas role="img" aria-label="Two spinning bars, each with two weights"></canvas>
+            </div>
+            <div class="wide" data-plot="turn"></div>
+          </div>
+        </section>
+
+        <h2 id="holding-and-accelerating">Holding still and speeding up</h2>
+
+        <p>
+          Now we can write down the torque for an arm with a single joint. Say its mass is \(m\),
+          its centre of mass is a distance \(c\) from the joint, its angle from level is \(q\), and
+          its moment of inertia about the joint is \(I\). Then:
+        </p>
+        <p>
+          \[ \tau = \underbrace{I \ddot q}_{\text{acceleration}} + \underbrace{m g c \cos
+          q}_{\text{gravity}} \]
+        </p>
+        <p>
+          The two parts behave very differently. The gravity part depends only on where the arm is.
+          It is there even when the arm stands still, and going slower doesn't make it any smaller.
+          The acceleration part depends on how you move, and it changes sign: it adds to the load
+          while the arm is speeding up, and works in the opposite direction while it is slowing
+          down.
+        </p>
+        <aside class="callout">
+          <h3>What happens if you go twice as fast?</h3>
+          <p>
+            Play the same motion in half the time. Every speed doubles. Accelerations go up by a
+            factor of <strong>four</strong>, because the speed changes by twice as much in half the
+            time. The gravity part stays the same. This is why a motion that looks easy at a slow
+            speed can suddenly become impossible when you ask for a bit more.
+          </p>
+        </aside>
+
+        <h2 id="forces-from-speed">Forces that come from speed</h2>
+
+        <p>
+          With two joints, something new appears. Even if no joint is speeding up or slowing down
+          and gravity is switched off, the joints may still need torque.
+        </p>
+        <p>
+          Swing a ball on a string round your head. The ball keeps the same speed, but it doesn't
+          travel in a straight line, so something has to keep pulling it towards the middle. That is
+          <strong>centripetal</strong> force, and it grows with the square of the speed. When the
+          shoulder of an arm turns, the forearm is like that ball. If the elbow is bent, the pull on
+          the forearm doesn't point along it, and the elbow motor has to hold on to stop the forearm
+          from being flung outwards.
+        </p>
+        <p>
+          The other effect needs both joints to turn at once. Someone on a spinning office chair
+          turns slower when they stretch out their arms, as their moment of inertia grows. If the
+          elbow unfolds while the shoulder turns, the same thing happens to the arm, and the
+          shoulder motor has to push to keep the speed up. Terms like this, with the product of two
+          different speeds, are called <strong>Coriolis</strong> terms.
+        </p>
+        <p>
+          In the demo below, we look down on an arm lying on a table, so that gravity plays no part.
+          Both joints turn at a constant speed. The arrow shows the force that the forearm needs to
+          stay on its path.
+        </p>
+
+        <section class="demo" id="speed-demo" aria-label="Torque without acceleration">
+          <h3>Torque without acceleration</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Starting elbow angle <output for="elbow"></output>
+                <input
+                  type="range"
+                  name="elbow"
+                  min="-150"
+                  max="150"
+                  step="5"
+                  value="90"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Shoulder speed <output for="shoulderSpeed"></output>
+                <input
+                  type="range"
+                  name="shoulderSpeed"
+                  min="-4"
+                  max="4"
+                  step="0.5"
+                  value="3"
+                  data-unit=" rad/s"
+                />
+              </label>
+              <label>
+                Elbow speed <output for="elbowSpeed"></output>
+                <input
+                  type="range"
+                  name="elbowSpeed"
+                  min="-4"
+                  max="4"
+                  step="0.5"
+                  value="0"
+                  data-unit=" rad/s"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm, seen from above</h4>
+              <canvas
+                role="img"
+                aria-label="A two-link arm turning, with the force on its forearm as an arrow"
+              ></canvas>
+            </div>
+            <div class="wide">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Torque (N·m)</th>
+                    <th scope="col">Shoulder</th>
+                    <th scope="col">Elbow</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Centripetal</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Coriolis</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Sum</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <p>Some things to try:</p>
+        <ul>
+          <li>
+            Straighten the elbow to 0°. The force now points along the forearm, and every torque
+            disappears.
+          </li>
+          <li>Bend the elbow the other way. All the signs flip.</li>
+          <li>Double the shoulder speed. The elbow's torque becomes four times as large.</li>
+          <li>Turn both joints, and the Coriolis row comes to life.</li>
+        </ul>
+        <p>
+          For the two-link arm, these torques can be written out. With \(l_1\) for the length of the
+          upper arm, \(m_2\) and \(c_2\) for the mass of the forearm and the distance from the elbow
+          to its centre of mass, and \(\dot q_1, \dot q_2\) for the joint speeds:
+        </p>
+        <p>
+          \[ \begin{gathered} h = m_2 \, l_1 \, c_2 \sin q_2 \\ \tau_1 = \underbrace{-h \, \dot
+          q_2^2}_{\text{centripetal}} \; \underbrace{- \, 2 h \, \dot q_1 \dot
+          q_2}_{\text{Coriolis}} \qquad \tau_2 = \underbrace{h \, \dot q_1^2}_{\text{centripetal}}
+          \end{gathered} \]
+        </p>
+
+        <h2 id="newton-euler">Recursive Newton-Euler</h2>
+
+        <p>
+          You could write out the full equations for two joints on one page. For six joints they
+          would fill many. Fortunately nobody has to. There is a method that treats one link at a
+          time and works for any number of them. It goes along the arm twice.
+        </p>
+        <p>
+          <strong>First outwards, from base to tip: how does each link move?</strong> A link moves
+          with the link before it, plus whatever its own joint adds. Once you know how a link moves,
+          \(F = ma\) tells you the force it needs.
+        </p>
+        <p>
+          <strong>Then inwards, from tip to base: what does each joint carry?</strong> The last
+          joint carries only the last link. The joint before it carries its own link and everything
+          that the last joint passes on, and so on down to the base. The shoulder carries the whole
+          arm.
+        </p>
+        <p>
+          Gravity gets in through a neat trick. Standing in a lift that accelerates upwards feels
+          just like being heavier. So we ignore gravity and pretend that the base accelerates
+          upwards at 9.81 m/s². Everything else follows on its own.
+        </p>
+        <p>
+          Walk through the steps below. The upper arm weighs 2 kg and the forearm 1.5 kg. Drag the
+          joints to change the pose.
+        </p>
+
+        <section class="demo" id="passes-demo" aria-label="Out and back again">
+          <h3>Out and back again</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Steps</h4>
+              <p data-step role="status"></p>
+              <button type="button" data-next>Next</button>
+              <button type="button" class="secondary" data-back>Back</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                role="img"
+                aria-label="A two-link arm with arrows for accelerations, forces and joint torques"
+              ></canvas>
+              <p class="hint">
+                Drag the circles, or focus the drawing and use the arrow keys. N selects the next
+                circle.
+              </p>
+            </div>
+            <div class="wide">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Link</th>
+                    <th scope="col">Upper arm</th>
+                    <th scope="col">Forearm</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Acceleration (m/s²)</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Force (N)</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Joint torque (N·m)</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          Here are the same steps as equations, for an arm that moves in a plane. Link \(i\) turns
+          at \(\omega_i\) with angular acceleration \(\alpha_i\). The point \(p_i\) is its joint and
+          has acceleration \(a_i\). The vector \(c_i\) goes from the joint to the centre of mass,
+          and \(I_i\) is the moment of inertia about the centre of mass. The symbol \(\perp\) means
+          "turned by 90° counterclockwise".
+        </p>
+        <aside class="callout">
+          <h3>Recursive Newton-Euler in a plane</h3>
+          <p>
+            Outwards, starting with \(\omega_0 = \alpha_0 = 0\) and a base that accelerates upwards
+            at \(g\):
+          </p>
+          <p>
+            \[ \begin{gathered} \omega_i = \omega_{i-1} + \dot q_i \qquad \alpha_i = \alpha_{i-1} +
+            \ddot q_i \\ a_i = a_{i-1} + \alpha_{i-1} \, r_i^{\perp} - \omega_{i-1}^2 \, r_i, \quad
+            r_i = p_i - p_{i-1} \\ F_i = m_i \left( a_i + \alpha_i \, c_i^{\perp} - \omega_i^2 \,
+            c_i \right) \end{gathered} \]
+          </p>
+          <p>Inwards, starting with no load beyond the tip:</p>
+          <p>
+            \[ \begin{gathered} f_i = F_i + f_{i+1} \\ \tau_i = I_i \alpha_i + c_i \times F_i +
+            \tau_{i+1} + r_{i+1} \times f_{i+1} \end{gathered} \]
+          </p>
+        </aside>
+        <p>
+          The term with \(\alpha\) is speeding up, and the term with \(\omega^2\) is the pull
+          towards the centre that we met in the last section. We never had to write a Coriolis term.
+          It comes out by itself when the speeds of two joints are added and then squared.
+        </p>
+        <p>
+          In three dimensions the turning rates become vectors, and there is an extra term for links
+          that turn about more than one axis. The two passes stay the same. The work grows only in
+          step with the number of joints, which makes this method fast enough to run many thousands
+          of times while planning a motion.
+        </p>
+        <p>
+          It also gives us an easy way to split a torque by cause. Run it with the speeds and
+          accelerations set to zero, and you get the gravity part. Run it with gravity switched off
+          and only the accelerations or only the speeds, and you get the other two. The three parts
+          add up to the total.
+        </p>
+
+        <h2 id="fast-arm">Make the arm hurry</h2>
+
+        <p>
+          Time to put it all together. The arm below lifts a weight from beneath it to the goal
+          pose. The shoulder motor can give at most 40 N·m, and the elbow motor 15 N·m. The plots
+          show the torque of each joint through the motion, split into its three parts.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Carry a weight of at least 2 kg to the goal in 0.88 seconds
+          or less, without either joint passing its torque limit.
+        </p>
+
+        <section class="demo" id="arm-demo" aria-label="Two-link arm demo">
+          <h3>Two-link arm demo</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Weight <output for="weight"></output>
+                <input
+                  type="range"
+                  name="weight"
+                  min="0"
+                  max="4"
+                  step="0.1"
+                  value="2"
+                  data-unit=" kg"
+                />
+              </label>
+              <label>
+                Its distance from the elbow <output for="position"></output>
+                <input
+                  type="range"
+                  name="position"
+                  min="0.1"
+                  max="0.4"
+                  step="0.01"
+                  value="0.4"
+                  data-digits="2"
+                  data-unit=" m"
+                />
+              </label>
+              <label>
+                Duration <output for="duration"></output>
+                <input
+                  type="range"
+                  name="duration"
+                  min="0.5"
+                  max="3"
+                  step="0.01"
+                  value="2"
+                  data-digits="2"
+                  data-unit=" s"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                role="img"
+                aria-label="A two-link arm carrying a weight up to a goal pose, with curved arrows for joint torques"
+              ></canvas>
+            </div>
+            <p class="goal wide" role="status"></p>
+            <div data-plot="shoulder"></div>
+            <div data-plot="elbow"></div>
+            <div class="wide">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Torque now (N·m)</th>
+                    <th scope="col">Shoulder</th>
+                    <th scope="col">Elbow</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Gravity</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Acceleration</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Speed</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Total</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <p>If you are stuck, try this:</p>
+        <aside class="callout">
+          <h3>Speeding up the arm</h3>
+          <ol>
+            <li>
+              Shorten the duration until a joint passes its limit. Look at which joint it is, and
+              which part of its torque has grown.
+            </li>
+            <li>
+              Now move the weight closer to the elbow. Watch the gravity part and the acceleration
+              part shrink together.
+            </li>
+            <li>Shorten the duration again. Repeat until there is nothing left to gain.</li>
+          </ol>
+        </aside>
+        <p>
+          With the weight at the tip, the move can't be done in much less than 1.6 s. Bringing it
+          closer to the elbow nearly halves that. This is why designers try to keep an arm light
+          towards the tip, and why heavy motors are often placed near the base with a belt or chain
+          running to the joint they drive.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> plans motions for robot arms, and it
+          has to know whether the motors can carry out a plan. For that it uses
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/model.cpp#L195"
+            ><code>RobotModel::inverseDynamics</code></a
+          >, which is the method on this page in three dimensions: an outward pass for motion, with
+          the base accelerating upwards to stand in for gravity, and an inward pass for loads.
+        </p>
+        <p>
+          It does a little more. Some joints slide instead of turning, and for those it takes the
+          force along the direction of travel instead of the torque. Links can also branch, or
+          follow another joint. At the end, it adds the effort needed to spin up the rotors of the
+          motors themselves, which can be surprisingly large. The next tutorial shows why.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+
+        <p>In this tutorial, you learned where joint torques come from:</p>
+        <ul>
+          <li>Gravity, which depends only on the pose</li>
+          <li>Acceleration, which depends on mass and on the square of its distance</li>
+          <li>Speed, through centripetal and Coriolis effects</li>
+          <li>Recursive Newton-Euler, which finds them all in one trip out and one trip back</li>
+        </ul>
+        <p>
+          We gave our motors a fixed torque limit here. Real motors aren't that simple: the faster
+          they turn, the less torque they have to give. That is the subject of the tutorial on
+          <a href="dc-motors.html">DC motors and gearing</a>.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

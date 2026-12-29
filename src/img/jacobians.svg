@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="532" height="259" viewBox="0 0 532 259">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.600" markerHeight="3.600" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#257de0" />
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.600" markerHeight="3.600" orient="auto">
+      <path d="M0 0 10 5 0 10z" fill="#f47230" />
+    </marker>
+  </defs>
+  <rect width="532" height="259" fill="#eef4fc" />
+  <path d="M0 233h532v26H0z" fill="#d7e4f5" />
+  <ellipse cx="332" cy="140" rx="39" ry="105" fill="#fbe3a4" stroke="#d9a520" stroke-width="3" transform="rotate(-4.6 332 140)" />
+  <path d="M88 233v-14q0-8 8-8h56q8 0 8 8v14z" fill="#5c6370" />
+  <g fill="none" stroke="#a9b1be" stroke-width="22" stroke-linecap="round">
+    <path d="M124 206 194 72" />
+    <path d="M194 72 332 140" />
+  </g>
+  <g fill="#fff" stroke="#1d2129" stroke-width="5">
+    <circle cx="124" cy="206" r="10" />
+    <circle cx="194" cy="72" r="10" />
+  </g>
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path d="M332 140 304 53" stroke="#257de0" marker-end="url(#a)" />
+    <path d="M332 140 361 82" stroke="#f47230" marker-end="url(#b)" />
+  </g>
+  <circle cx="332" cy="140" r="9" fill="#1d2129" />
+</svg>

@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Forward Kinematics</title>
+    <meta
+      name="description"
+      content="Learn how to find a robot's gripper from its joint positions, with an elevator and a two-joint arm to move."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/forward-kinematics.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Forward Kinematics</h1>
+        <h2 id="introduction">Introduction</h2>
+        <p>If you know every joint angle, where is the gripper?</p>
+        <p>
+          A robot arm has sensors in its joints. They can tell you that the shoulder is at 40
+          degrees and the elbow is at -90 degrees. But nobody asks a robot to "put the elbow at -90
+          degrees." They ask it to pick up the box. To know whether the gripper is anywhere near the
+          box, we have to turn joint positions into a place in the room. That is called forward
+          kinematics.
+        </p>
+        <p>
+          In this tutorial, we will look at the two kinds of joint most robots are made of, and
+          describe a whole robot as a list of links. Then we will walk through that list once to
+          find where everything is. It builds on
+          <a href="coordinate-frames.html">coordinate frames</a>, so read that first if chaining
+          transforms is new to you.
+        </p>
+
+        <h2 id="links-and-joints">Links and joints</h2>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p><strong>Link - </strong>A rigid part of the robot. It can move, but it never bends.</p>
+          <p>
+            <strong>Joint - </strong>A connection that lets one link move relative to another in a
+            single way.
+          </p>
+          <p>
+            <em>Examples: </em> Your forearm is roughly a link, and your elbow is roughly a joint.
+          </p>
+        </aside>
+        <p>
+          There are two common kinds of joint. A <strong>rotating</strong> joint turns a link about
+          an axis, and its position is an angle. A <strong>sliding</strong> joint moves a link along
+          an axis, and its position is a distance. Try one of each. What path does the end of each
+          link follow?
+        </p>
+        <section class="demo" id="joints-demo" aria-label="Two kinds of joint">
+          <h3>Two kinds of joint</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Joint positions</h4>
+              <label
+                >Rotating joint <output for="angle"></output
+                ><input
+                  type="range"
+                  name="angle"
+                  min="0"
+                  max="90"
+                  step="1"
+                  value="25"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <label
+                >Sliding joint <output for="slide"></output
+                ><input
+                  type="range"
+                  name="slide"
+                  min="0"
+                  max="1.6"
+                  step="0.01"
+                  value="0.4"
+                  data-digits="2"
+                  data-unit=" m"
+              /></label>
+              <button type="reset">Reset</button>
+            </form>
+            <div>
+              <h4>Joints</h4>
+              <canvas
+                role="img"
+                aria-label="A link turning about a pivot next to a link sliding along a rail"
+              ></canvas>
+              <p class="hint">The dotted lines are the paths of the two ends.</p>
+            </div>
+          </div>
+        </section>
+        <p>
+          The end of the turning link follows a circle. The sliding link moves in a straight line,
+          and every point on it moves by the same amount. In both cases, one number says everything
+          about where the link is.
+        </p>
+        <p>
+          In the last tutorial, a pose was a rotation and a translation. Each kind of joint uses
+          only one of the two. In a plane, with joint position \(q\): \[ M_{rotating}(q) =
+          \begin{bmatrix} \cos q &amp; -\sin q &amp; 0 \\ \sin q &amp; \cos q &amp; 0 \\ 0 &amp; 0
+          &amp; 1 \end{bmatrix}, \qquad M_{sliding}(q) = \begin{bmatrix} 1 &amp; 0 &amp; a_x q \\ 0
+          &amp; 1 &amp; a_y q \\ 0 &amp; 0 &amp; 1 \end{bmatrix} \] where \((a_x, a_y)\) is the
+          direction the sliding joint moves in. For an elevator that is \((0, 1)\), straight up.
+        </p>
+
+        <h2 id="tree-of-links">A robot is a tree of links</h2>
+        <p>
+          Now let's connect the parts. Every link hangs from exactly one other link, called its
+          <strong>parent</strong>. Follow the parents and you always end up at the base, the part
+          that everything is measured from. One link can carry several others, so the whole robot
+          branches out like a tree.
+        </p>
+        <p>
+          The tree tells us what happens when a joint moves: it moves its own link, and everything
+          that hangs from it. Nothing else. Pick a joint below, and see which links follow it.
+        </p>
+        <section class="demo" id="tree-demo" aria-label="Which links does a joint move?">
+          <h3>Which links does a joint move?</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Joint
+                <select name="joint">
+                  <option value="0">Body lift</option>
+                  <option value="1">Left shoulder</option>
+                  <option value="2">Left elbow</option>
+                  <option value="3" selected>Right shoulder</option>
+                  <option value="4">Right elbow</option>
+                  <option value="5">Camera tilt</option>
+                </select></label
+              >
+              <label
+                >Joint position <output for="amount"></output
+                ><input
+                  type="range"
+                  name="amount"
+                  min="-100"
+                  max="100"
+                  step="1"
+                  value="0"
+                  data-digits="0"
+                  data-unit="%"
+              /></label>
+              <button type="reset">Reset</button>
+            </form>
+            <div>
+              <h4>Robot</h4>
+              <canvas
+                role="img"
+                aria-label="A robot with two arms and a camera on a lifting body. The links moved by the chosen joint are drawn thicker."
+              ></canvas>
+              <p class="step" data-slot="carried"></p>
+              <p class="hint">
+                The large circle is the chosen joint. The links it moves are orange and thicker.
+              </p>
+            </div>
+          </div>
+        </section>
+        <p>To describe a robot to a computer, we write down one line for each link:</p>
+        <ul>
+          <li>its parent</li>
+          <li>where its joint sits on the parent, which never changes</li>
+          <li>whether the joint turns or slides, and about or along which axis</li>
+        </ul>
+        <p>
+          Moving the elbow doesn't change any of these. Only the joint positions change, and they
+          are kept in a separate list, usually called \(q\).
+        </p>
+
+        <h2 id="one-pass">From the base to the tip in one pass</h2>
+        <p>
+          Suppose we already know where the upper arm is. Finding the forearm takes two small steps.
+          Go along the upper arm to where the elbow is attached, then turn by the elbow angle. Each
+          step is a transform, so each link adds a product to the chain: \[ T_{link} = T_{parent} \,
+          O_{link} \, M_{link}(q) \] Here, \(T\) is the pose of a link in the base frame, \(O\) is
+          the fixed offset from the parent to the joint, and \(M\) is the motion of the joint.
+        </p>
+        <p>
+          The only thing this needs is the parent's pose. So if the list is in order, with every
+          parent before its children, one trip through it finds every link:
+        </p>
+        <pre><code>pose[base] = identity
+for each link, parents first:
+    pose[link] = pose[parent of link] * offset[link] * motion(q[link])</code></pre>
+        <p>
+          There is no solving and no guessing, and a robot with twice as many links takes twice the
+          work. We also get every link on the way, not only the gripper. That matters, because the
+          elbow can hit things too.
+        </p>
+        <p>
+          For a simple arm you could work it out by hand instead. An arm with link lengths \(L_1\)
+          and \(L_2\), shoulder angle \(q_1\) and elbow angle \(q_2\), has its tip at \[
+          \begin{aligned} x &amp;= L_1 \cos q_1 + L_2 \cos (q_1 + q_2) \\ y &amp;= L_1 \sin q_1 +
+          L_2 \sin (q_1 + q_2) \end{aligned} \] as measured from the shoulder. The angles add up
+          because the elbow turns relative to the upper arm, which has already turned with the
+          shoulder. The one-pass method gives the same answer, and it keeps working when the formula
+          would fill a page.
+        </p>
+
+        <h2 id="cascade-elevator">Joints that move together</h2>
+        <p>
+          So far, every link had its own motor. Some mechanisms have more links than motors. A
+          common one is the cascade elevator, found on forklifts and on many competition robots. A
+          motor pulls the first stage up. A cable running over the top of the first stage then pulls
+          the second stage up along it by the same distance, and so on.
+        </p>
+        <p>
+          How far does the load rise if the motor lifts the first stage by half a meter? Make a
+          guess for two stages, then check.
+        </p>
+        <section class="demo" id="cascade-demo" aria-label="Cascade elevator">
+          <h3>Cascade elevator</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Motor travel <output for="travel"></output
+                ><input
+                  type="range"
+                  name="travel"
+                  min="0"
+                  max="0.65"
+                  step="0.01"
+                  value="0"
+                  data-digits="2"
+                  data-unit=" m"
+              /></label>
+              <label
+                >Moving stages
+                <select name="count">
+                  <option value="1">1</option>
+                  <option value="2" selected>2</option>
+                  <option value="3">3</option>
+                </select></label
+              >
+              <button type="reset">Reset</button>
+              <p class="step" data-slot="gain"></p>
+            </form>
+            <div>
+              <h4>Elevator</h4>
+              <canvas
+                role="img"
+                aria-label="An elevator whose stages slide up along each other, carrying a load"
+              ></canvas>
+              <p class="hint">
+                Each arrow shows how far one stage slid along the stage before it. The gray rails
+                are fixed.
+              </p>
+            </div>
+            <div class="wide" data-slot="plot"></div>
+          </div>
+        </section>
+        <p>
+          Each stage only slides by the motor travel, but it slides along something that is already
+          rising. With two stages the load rises twice as far, and twice as fast. With three, it is
+          three times.
+        </p>
+        <p>
+          Our list of links handles this with one small change. Links no longer own a joint
+          position. Instead, each one says which position it follows, and by how much: \[ d_{link} =
+          r_{link} \, q_{j} + c_{link} \] where \(d\) is how far this link moves on its parent,
+          \(q_j\) is the joint position it follows, \(r\) is a ratio, and \(c\) is a fixed offset.
+          Both stages of our elevator follow the same \(q_j\) with a ratio of 1 and no offset. The
+          doubling isn't written anywhere. It comes out of the chain, because the carriage's parent
+          has moved as well.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Degree of freedom - </strong>One independent way for the robot to move. The
+            number of degrees of freedom is how many numbers you need to describe its position,
+            which can be less than the number of links.
+          </p>
+        </aside>
+
+        <h2 id="reach-the-target">Reach the target</h2>
+        <p>
+          Here is the full robot: a two-stage elevator, a shoulder, an elbow and a gripper. It has
+          five links, but only three degrees of freedom. Before you move it, press "From the base"
+          below the drawing, then step along the chain with "Next link". For each link you will see
+          the transform it adds, and the product of everything so far. The right column of the
+          product is where that link is.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Use the sliders to move the gripper to within 3 cm of the
+          target, pointing within 5 degrees of the arrow.
+        </p>
+        <section class="demo" id="elevator-arm-demo" aria-label="Elevator with a two-joint arm">
+          <h3>Elevator with a two-joint arm</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Joint positions</h4>
+              <label
+                >Elevator <output for="lift"></output
+                ><input
+                  type="range"
+                  name="lift"
+                  min="0"
+                  max="0.7"
+                  step="0.01"
+                  value="0.1"
+                  data-digits="2"
+                  data-unit=" m"
+              /></label>
+              <label
+                >Shoulder <output for="shoulder"></output
+                ><input
+                  type="range"
+                  name="shoulder"
+                  min="-90"
+                  max="90"
+                  step="1"
+                  value="0"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <label
+                >Elbow <output for="elbow"></output
+                ><input
+                  type="range"
+                  name="elbow"
+                  min="-150"
+                  max="150"
+                  step="1"
+                  value="0"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <button type="button" data-target>Next target</button
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Robot from the side</h4>
+              <canvas
+                role="img"
+                aria-label="A robot with a two-stage elevator, an upper arm, a forearm and a gripper, with the frame of each link and a target"
+              ></canvas>
+            </div>
+            <div>
+              <h4>The chain</h4>
+              <button type="button" data-previous class="secondary">Back</button
+              ><button type="button" data-next>Next link</button>
+              <p class="step" data-slot="step" role="status"></p>
+            </div>
+            <div class="matrices">
+              <div>
+                <h4>Added by this link</h4>
+                <div data-slot="own"></div>
+              </div>
+              <div>
+                <h4>Base to this link</h4>
+                <div data-slot="total"></div>
+              </div>
+            </div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+        <p>
+          That was probably harder than it looked. Moving one slider fixes the height, but spoils
+          the direction. Turning the elbow back fixes the direction, but moves the gripper away.
+          Every joint affects several things at once, and the effect changes with the pose.
+        </p>
+        <p>
+          Notice that the computer never had any trouble telling you where the gripper was. Going
+          from joints to gripper is easy. Going from gripper to joints is a different problem,
+          called inverse kinematics. It can have several answers, or none if the target is out of
+          reach. And even with the right joint positions, we would still need a way to get there
+          without hitting anything. That is why planners exist.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> describes a robot as a list of
+          stages. Each has a parent, an origin, an axis, and the joint it follows with a ratio and
+          an offset.
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/model.cpp#L167"
+            >RobotModel::forward</a
+          >
+          goes through the list once, in 3D. This is the heart of it:
+        </p>
+        <pre><code>pose = out.bodies[stage.parent + 1] * stage.origin;
+out.axes[i] = pose.rotation * stage.axis;
+
+const double displacement = stage.ratio * position[stage.dof] + stage.offset;
+if (stage.type == JointType::Linear) {
+  pose.translation += displacement * out.axes[i];
+} else {
+  pose.rotation =
+      pose.rotation * Eigen::AngleAxisd(displacement, stage.axis).toRotationMatrix();
+}</code></pre>
+        <p>
+          The first line is the parent's pose times the fixed offset, and the last part is the
+          motion of the joint. The <code>+ 1</code> is there because entry 0 of the list of poses is
+          the base. swoop also checks that every parent comes before its children when it loads a
+          robot, so one pass is always enough. It saves the direction of each joint axis too, which
+          we will need next.
+        </p>
+        <p>
+          The robot on this page is modeled on swoop's elevator arm example, where the carriage
+          follows the first elevator stage with a ratio of 1.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>In this tutorial, you found a gripper from joint positions:</p>
+        <ul>
+          <li>Links are rigid parts, and joints turn or slide them</li>
+          <li>A robot is a tree, and a joint moves everything that hangs from it</li>
+          <li>Each link adds a fixed offset and a joint motion to its parent's pose</li>
+          <li>One pass from the base to the tip finds every link</li>
+          <li>Links can share a joint position, as in a cascade elevator</li>
+        </ul>
+        <p>
+          When you were chasing the target, you were probably asking yourself "if I nudge this
+          slider, which way will the gripper go?" That question has an exact answer, and it is the
+          topic of the next tutorial: <a href="jacobians.html">Jacobians and gradients</a>.
+        </p>
+
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jacobians and Gradients</title>
+    <meta
+      name="description"
+      content="Learn how the gripper, and the gap to an obstacle, change when a joint moves a little, and how to check it with finite differences."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/jacobians.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Jacobians and Gradients</h1>
+        <h2 id="introduction">Introduction</h2>
+        <p>If a joint moves a little, how does the gripper, or the gap to an obstacle, change?</p>
+        <p>
+          In the <a href="forward-kinematics.html">forward kinematics</a> tutorial, you moved
+          sliders to put a gripper on a target. You probably did it by nudging: move a slider a bit,
+          see which way the gripper goes, and decide what to do next. Computers do the same. The
+          difference is that they can work out the effect of every nudge before making it.
+        </p>
+        <p>
+          In this tutorial, we will start with one joint and one point, then collect the effect of
+          every joint in a table called the Jacobian. We will learn how to check such a table, find
+          poses where an arm gets stuck, and finally ask how the distance to an obstacle changes.
+        </p>
+
+        <h2 id="one-joint">One joint, one point</h2>
+        <p>
+          Think of a door. Push it near the handle and your hand moves a long way. Push it near the
+          hinge and your hand hardly moves, although the door turns by the same angle. The speed of
+          a point on a turning part depends on how far it is from the joint, and its direction is
+          always at a right angle to the line from the joint to the point.
+        </p>
+        <p>
+          Drag the point below. The arrow is its velocity when the joint turns at 1 radian per
+          second. Then switch to a sliding joint. What does the arrow depend on now?
+        </p>
+        <section class="demo" id="one-joint-demo" aria-label="How one joint moves a point">
+          <h3>How one joint moves a point</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Joint
+                <select name="type">
+                  <option value="rotating" selected>Rotating</option>
+                  <option value="sliding">Sliding</option>
+                </select></label
+              >
+              <button type="reset">Reset</button>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Arrow</th>
+                    <th scope="col">x</th>
+                    <th scope="col">y</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Joint to point (m)</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Velocity (m/s)</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </form>
+            <div>
+              <h4>Joint and point</h4>
+              <canvas
+                role="img"
+                aria-label="A joint, a point carried by it, and an arrow for the velocity of the point"
+              ></canvas>
+              <p class="hint">
+                Drag the circle, or focus the drawing and use the arrow keys. Arrows are drawn at
+                half length.
+              </p>
+            </div>
+          </div>
+        </section>
+        <p>
+          Compare the two rows of the table for the rotating joint. If the arm from joint to point
+          is \((r_x, r_y)\), the velocity is \((-r_y, r_x)\): the same arrow, turned a quarter turn
+          counterclockwise. In 3D, the operation that does this is the cross product. For a joint at
+          position \(o\) with axis \(a\), and a point at \(p\): \[ \begin{aligned} \text{rotating:}
+          \quad &amp; v = a \times (p - o) \\ \text{sliding:} \quad &amp; v = a \end{aligned} \] In
+          our drawings the axis of a rotating joint points out of the screen. A sliding joint is
+          simpler, because every point it carries moves along the axis at the same speed, wherever
+          it is.
+        </p>
+
+        <h2 id="the-jacobian">The Jacobian: a table of effects</h2>
+        <p>
+          A real arm has several joints, so we ask the same question once for each. Put the answers
+          next to each other, one column per joint, and you have the Jacobian.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Jacobian - </strong>A table of how fast each output changes when each input
+            moves on its own. Each row is an output, and each column is an input.
+          </p>
+          <p>
+            For a gripper at \((x, y)\) and joints \(q_1, q_2, \dots\) it is \[ J = \begin{bmatrix}
+            \dfrac{\partial x}{\partial q_1} &amp; \dfrac{\partial x}{\partial q_2} &amp; \cdots
+            \\[2ex] \dfrac{\partial y}{\partial q_1} &amp; \dfrac{\partial y}{\partial q_2} &amp;
+            \cdots \end{bmatrix} \] where \(\partial x / \partial q_1\) means "how fast \(x\)
+            changes when only \(q_1\) moves."
+          </p>
+        </aside>
+        <p>
+          What if several joints move at once? For a tiny motion, their effects simply add up. Scale
+          each column by the speed of its joint, and add the arrows: \[ v = J \, \dot q = J_1 \dot
+          q_1 + J_2 \dot q_2 + \cdots \] The arm below has a sliding base, a shoulder and an elbow.
+          Set the joint speeds, and look at how the arrows join up. Then press Move, and check that
+          the gripper sets off along the dashed arrow.
+        </p>
+        <section class="demo" id="speeds-demo" aria-label="Joint speeds in, gripper velocity out">
+          <h3>Joint speeds in, gripper velocity out</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Joint speeds</h4>
+              <label
+                >1. Slide <output for="slide"></output
+                ><input
+                  type="range"
+                  name="slide"
+                  min="-1"
+                  max="1"
+                  step="0.05"
+                  value="0.6"
+                  data-digits="2"
+                  data-unit=" m/s"
+              /></label>
+              <label
+                >2. Shoulder <output for="shoulder"></output
+                ><input
+                  type="range"
+                  name="shoulder"
+                  min="-1"
+                  max="1"
+                  step="0.05"
+                  value="0.5"
+                  data-digits="2"
+                  data-unit=" rad/s"
+              /></label>
+              <label
+                >3. Elbow <output for="elbow"></output
+                ><input
+                  type="range"
+                  name="elbow"
+                  min="-1"
+                  max="1"
+                  step="0.05"
+                  value="-0.8"
+                  data-digits="2"
+                  data-unit=" rad/s"
+              /></label>
+              <button type="button" data-play>Move</button
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                role="img"
+                aria-label="An arm on a sliding base, with one arrow per joint at the gripper and a dashed arrow for the total velocity"
+              ></canvas>
+              <p class="hint">
+                The numbered arrows are the parts from each joint. The dashed arrow is their total.
+              </p>
+            </div>
+            <div class="wide">
+              <h4>Jacobian, and the total velocity (m/s)</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <td></td>
+                    <th scope="col">Slide</th>
+                    <th scope="col">Shoulder</th>
+                    <th scope="col">Elbow</th>
+                    <th scope="col">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">x</th>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">y</th>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>
+          Did you notice that the numbers in the table changed while the arm moved, even though the
+          joint speeds didn't? The Jacobian belongs to a pose. As soon as the arm is somewhere else,
+          the effects are different, and the table has to be worked out again. Only the slide column
+          stays at (1, 0).
+        </p>
+
+        <h2 id="checking">Checking a derivative</h2>
+        <p>
+          It is easy to get a sign wrong in all of this, and a wrong Jacobian doesn't crash. The
+          robot just behaves strangely. Fortunately, there is a way to check it that needs no
+          geometry at all: move the joint a little, see how far the gripper went, and divide. \[
+          \frac{\partial x}{\partial q} \approx \frac{x(q + h) - x(q)}{h} \] This is called a
+          <strong>finite difference</strong>, and \(h\) is the step size. It is the slope of a line
+          through two points on a curve. You can also step both ways, which is called a
+          <strong>central difference</strong>: \[ \frac{\partial x}{\partial q} \approx \frac{x(q +
+          h) - x(q - h)}{2h} \]
+        </p>
+        <p>
+          The curve below is the height of the tip of a 1 meter link as its joint turns. The solid
+          line has the exact slope at the ringed point. The dashed line goes through two points on
+          the curve. How small does the step have to be before you can't tell them apart?
+        </p>
+        <section class="demo" id="slope-demo" aria-label="A slope from two points">
+          <h3>A slope from two points</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Joint angle <output for="angle"></output
+                ><input
+                  type="range"
+                  name="angle"
+                  min="0"
+                  max="2.5"
+                  step="0.05"
+                  value="0.6"
+                  data-digits="2"
+                  data-unit=" rad"
+              /></label>
+              <label
+                >Step size h <output for="step"></output
+                ><input
+                  type="range"
+                  name="step"
+                  min="0.01"
+                  max="1"
+                  step="0.01"
+                  value="1"
+                  data-digits="2"
+                  data-unit=" rad"
+              /></label>
+              <label><input type="checkbox" name="central" /> Step both ways (central)</label>
+              <button type="reset">Reset</button>
+              <p class="step" data-slot="slopes"></p>
+            </form>
+            <div>
+              <h4>Height of the tip</h4>
+              <canvas
+                role="img"
+                aria-label="A sine curve with its exact slope at a point and a dashed line through two points of the curve"
+              ></canvas>
+            </div>
+          </div>
+        </section>
+        <p>
+          The two-point line cuts across the bend in the curve, and a smaller step leaves less bend
+          to cut across. With a one-sided step, the error shrinks in proportion to \(h\). With a
+          central step, the bend on one side mostly cancels the bend on the other, and the error
+          shrinks with \(h^2\).
+        </p>
+        <p>
+          So should we make \(h\) as small as possible? No. A computer stores a number to about 16
+          digits. If the gripper moves by a billionth of a millimeter, its position before and after
+          agree in most of those digits, and subtracting them leaves only the last few, which are
+          rounded. Then we divide that rounding error by a tiny \(h\), which makes it large. The
+          best step is in between. You can find it in the last demo of the next section.
+        </p>
+
+        <h2 id="singularities">When arrows line up</h2>
+        <p>
+          An arm with two joints has two arrows. If they point in different directions, you can mix
+          them to move the gripper any way you like. But what if both lie along the same line? Then
+          every mix lies along that line too. The gripper can't move sideways from it, no matter how
+          fast the joints turn.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Singularity - </strong>A pose where the arm loses a direction it can normally
+            move in, because the columns of the Jacobian no longer point in enough different
+            directions
+          </p>
+          <p>
+            <em>Example: </em> Lock your knee and stand up straight. Bending the hip or the knee a
+            little now moves your foot forward or back, but hardly up or down.
+          </p>
+        </aside>
+        <p>
+          Poses close to a singularity are trouble as well. The arm can still move in the weak
+          direction, but only with very fast joints. In the demo below, the yellow shape shows every
+          velocity the gripper can have when the joint speeds have a total size of 1 rad/s. Watch
+          how it gets thinner.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Find a pose where the two arrows line up to within 1 degree,
+          so that the arm can't move in some direction.
+        </p>
+        <p>
+          Use the same demo to look for the best step size. The dashed arrows come from one-sided
+          finite differences, and the plot shows their error. Both axes are in powers of ten: -6
+          means \(10^{-6}\). In the table, 4.7e−8 means \(4.7 \times 10^{-8}\). Start at the right
+          with a large step and move left, until rounding error takes over.
+        </p>
+        <section
+          class="demo"
+          id="singularity-demo"
+          aria-label="Exact arrows, finite differences and singularities"
+        >
+          <h3>Exact arrows, finite differences and singularities</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >1. Shoulder <output for="shoulder"></output
+                ><input
+                  type="range"
+                  name="shoulder"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="30"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <label
+                >2. Elbow <output for="elbow"></output
+                ><input
+                  type="range"
+                  name="elbow"
+                  min="-150"
+                  max="150"
+                  step="1"
+                  value="70"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <label
+                >Step size, power of ten <output for="power"></output
+                ><input
+                  type="range"
+                  name="power"
+                  min="-17"
+                  max="0"
+                  step="0.5"
+                  value="-0.5"
+                  data-digits="1"
+              /></label>
+              <label
+                ><input type="checkbox" name="compare" checked /> Finite difference arrows
+                (dashed)</label
+              >
+              <label
+                ><input type="checkbox" name="reach" checked /> Possible velocities (yellow)</label
+              >
+              <button type="reset">Reset</button>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                role="img"
+                aria-label="A two-joint arm with one velocity arrow per joint at the gripper, and dashed arrows from finite differences"
+              ></canvas>
+              <p class="hint">
+                Drag the circles, or focus the drawing and use the arrow keys. N selects the next
+                circle. Arrows are drawn at half length.
+              </p>
+            </div>
+            <p class="goal wide" role="status"></p>
+            <div class="wide" data-slot="plot"></div>
+            <div class="wide">
+              <h4>Columns of the Jacobian (m/rad)</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Joint</th>
+                    <th scope="col">Exact</th>
+                    <th scope="col">Differences</th>
+                    <th scope="col">Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">1</th>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">2</th>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>
+          The arrows line up when the elbow is straight. The shoulder angle doesn't matter: a
+          straight arm can swing sideways, but can't move along its own length. Folding the arm all
+          the way back on itself would do the same, if the elbow could bend that far.
+        </p>
+        <p>
+          In the plot, each line comes down from the right as a straight slope. The central one is
+          twice as steep. Then each hits a ragged floor that climbs to the left, which is rounding
+          error. For this arm the best one-sided step is near \(10^{-8}\), and the best central step
+          is near \(10^{-5}\). Press Reset and go all the way to \(10^{-17}\). Now the step is too
+          small to change the stored angles at all, so the arm doesn't seem to move, and the dashed
+          arrows are gone.
+        </p>
+
+        <h2 id="distance">The gap to an obstacle</h2>
+        <p>
+          A planner cares about more than the gripper. It also needs to know how close the arm is to
+          hitting something, and which joint to move to get away. The gap is a single number, so its
+          Jacobian has a single row. A list like that, one rate per joint for one number, is called
+          a <strong>gradient</strong>.
+        </p>
+        <p>
+          To find it, look at the closest point on the arm. We already know how to find its velocity
+          for each joint. But not all of that motion matters. If the point slides past the obstacle,
+          the gap stays the same. Only the part pointing straight away from the obstacle opens it.
+          To get that part, take the dot product with the direction \(n\), an arrow of length 1
+          pointing from the obstacle to the arm: \[ \frac{\partial d}{\partial q_i} = n \cdot v_i =
+          n \cdot \left( a_i \times (p - o_i) \right) \] where \(d\) is the gap and \(v_i\) is the
+          velocity of the closest point \(p\) when joint \(i\) moves at unit speed. A positive
+          number means the joint opens the gap, and a negative one means it closes it. Projecting a
+          velocity onto a direction like this works for any distance.
+        </p>
+        <p>
+          The closest point can shift to another spot on the arm as it moves. For a tiny motion that
+          makes no difference to the gap, since the surface there runs at a right angle to \(n\).
+        </p>
+        <section class="demo" id="gap-demo" aria-label="Which joint opens the gap?">
+          <h3>Which joint opens the gap?</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Joint angles</h4>
+              <label
+                >1. Shoulder <output for="shoulder"></output
+                ><input
+                  type="range"
+                  name="shoulder"
+                  min="-180"
+                  max="180"
+                  step="0.1"
+                  value="20"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <label
+                >2. Elbow <output for="elbow"></output
+                ><input
+                  type="range"
+                  name="elbow"
+                  min="-150"
+                  max="150"
+                  step="0.1"
+                  value="-25"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <label
+                >3. Wrist <output for="wrist"></output
+                ><input
+                  type="range"
+                  name="wrist"
+                  min="-150"
+                  max="150"
+                  step="0.1"
+                  value="-30"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <button type="button" data-uphill>Step uphill</button
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm and obstacle</h4>
+              <canvas
+                role="img"
+                aria-label="A three-joint arm near a round obstacle, with an arrow per joint at the point of the arm closest to the obstacle"
+              ></canvas>
+              <p class="hint">
+                Drag the circle to move the obstacle, or focus the drawing and use the arrow keys.
+                The dotted line points straight away from the obstacle.
+              </p>
+            </div>
+            <div class="wide">
+              <h4 data-slot="gap" role="status"></h4>
+              <p>The gradient, and how much the gap changes if only that joint turns, by +5°:</p>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Joint</th>
+                    <th scope="col">Gradient (m/rad)</th>
+                    <th scope="col">Predicted (cm)</th>
+                    <th scope="col">Actual (cm)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">1</th>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">2</th>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">3</th>
+                    <td></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>Here are a few things to try:</p>
+        <ul>
+          <li>
+            Move the obstacle next to the first link. The elbow and wrist now read 0, because they
+            can't move the closest point.
+          </li>
+          <li>
+            Find a joint with a long arrow but a small gradient. Its arrow must be nearly at a right
+            angle to the dotted line.
+          </li>
+          <li>
+            Press "Step uphill" a few times. It turns all three joints by 5 degrees in total size,
+            shared out in proportion to the gradient. No other small step of that size opens the gap
+            faster.
+          </li>
+        </ul>
+        <p>
+          The predicted and actual changes are close, but not equal. A gradient is only exact for a
+          tiny step, and 5 degrees is not tiny. This is why optimizers take a step, work out a new
+          gradient, and repeat.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> uses both ways of finding a
+          derivative. For the distance between two shapes it uses the exact one.
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/model.cpp#L290"
+            >addDistanceGradient</a
+          >
+          walks from the shape back to the base, and for each joint computes the speed of the
+          closest point along the normal:
+        </p>
+        <pre><code>if (stage.type == JointType::Linear) {
+  speed = distance.normal.dot(axis);
+} else {
+  const Vec3 arm = point - kin.bodies[i + 1].translation;
+  speed = distance.normal.dot(axis.cross(arm));
+}
+grad[stage.dof] += sign * scale * stage.ratio * speed;</code></pre>
+        <p>
+          It does this once for each of the two shapes, because both can be on moving links. The
+          normal points from shape B to shape A, so moving A along it opens the gap (<code
+            >sign</code
+          >
+          is 1) and moving B along it closes the gap (<code>sign</code> is -1). The
+          <code>ratio</code> is for joints that move together, like the stages of a cascade
+          elevator.
+        </p>
+        <p>
+          For the torque or force each joint needs, an exact derivative would take much more code,
+          so
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/optimizer.cpp#L441"
+            >updateEffortJacobian</a
+          >
+          uses one-sided finite differences with a step of \(10^{-6}\). You saw why it isn't
+          smaller: that leaves some room before rounding error takes over. For acceleration it uses
+          a step of 1. That looks careless, but effort changes with acceleration in a straight line,
+          and a straight line has no bend to cut across.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>In this tutorial, you learned to predict the effect of small motions:</p>
+        <ul>
+          <li>
+            A rotating joint moves a point at a right angle to the arm between them, and a sliding
+            joint moves it along its axis
+          </li>
+          <li>The Jacobian has one column per joint, and joint speeds add up the columns</li>
+          <li>
+            Finite differences check a derivative, with a step that is neither too large nor too
+            small
+          </li>
+          <li>When the columns line up, the arm loses a direction</li>
+          <li>
+            The gradient of a distance is the velocity of the closest point, projected onto the
+            direction between the shapes
+          </li>
+        </ul>
+        <p>
+          Knowing which way to step is what lets a planner improve a motion. You will meet gradients
+          again in <a href="gauss-newton.html">least squares and Gauss-Newton</a>. Before that, we
+          will ask how hard the joints must push to make a motion happen, in
+          <a href="inverse-dynamics.html">inverse dynamics</a>. Jacobians help there too.
+        </p>
+
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

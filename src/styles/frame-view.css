@@ -1,0 +1,62 @@
+/* Matrices and readouts in the kinematics tutorials. */
+.matrices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem 2.5rem;
+}
+
+.matrices h4 {
+  margin-bottom: 0.4rem;
+}
+
+.demo table.matrix {
+  width: auto;
+  border-radius: 6px;
+  border-inline: 2px solid var(--ink);
+}
+
+.demo .matrix td {
+  min-width: 3.9rem;
+  border: 0;
+  padding: 0.2rem 0.5rem;
+}
+
+.demo form > :is(table, .matrices) {
+  margin-top: 1rem;
+}
+
+.demo fieldset {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+
+.demo legend {
+  margin-bottom: 0.4rem;
+  padding: 0;
+}
+
+.demo .step {
+  min-height: 3.3em;
+  margin: 0.75rem 0 0;
+}
+
+.prose pre {
+  overflow: auto;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--surface-tint);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+/* A wide table scrolls on its own on a narrow phone. */
+.demo-grid > .wide:has(table) {
+  overflow-x: auto;
+}
+
+@media (max-width: 480px) {
+  .demo-grid > .wide :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+}

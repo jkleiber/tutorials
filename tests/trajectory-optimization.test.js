@@ -2,16 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRandom } from '../src/js/lib/random.js';
 import {
+  blockedEnd,
   clearance,
+  closestMoment,
   createOptimizer,
+  createProblem,
   defaults,
+  dependencies,
   finish,
   gaps,
   lineGuess,
+  mainScene,
   measureLimits,
   optimize,
   pathGuess,
-  solveArrow,
+  searchGuess,
   staysClear,
   torques,
   visitTerms,
@@ -107,41 +112,6 @@ test('every term of the cost has the right slope for every unknown', () => {
   }
 });
 
-test('the arrow solver solves its system, and refuses an indefinite one', () => {
-  const [size, width] = [12, 3];
-  const full = Array.from({ length: size + 1 }, () => Array(size + 1).fill(0));
-  for (let i = 0; i <= size; i++) {
-    for (let j = 0; j < i; j++) {
-      if (i === size || i - j <= width) full[i][j] = full[j][i] = spread(1);
-    }
-    full[i][i] = 12;
-  }
-  const rhs = Array.from({ length: size + 1 }, () => spread(5));
-  const band = new Float64Array(size * (width + 1));
-  for (let i = 0; i < size; i++) {
-    for (let j = Math.max(0, i - width); j <= i; j++)
-      band[i * (width + 1) + j - i + width] = full[i][j];
-  }
-  const system = {
-    band,
-    border: Float64Array.from(full[size].slice(0, size)),
-    rhs: Float64Array.from(rhs.slice(0, size)),
-    corner: full[size][size],
-    rhsCorner: rhs[size],
-    width,
-  };
-  const { step, last } = solveArrow(system, 0, 0);
-  const solution = [...step, last];
-  full.forEach((row, i) =>
-    near(
-      row.reduce((sum, x, j) => sum + x * solution[j], 0),
-      rhs[i],
-      1e-9,
-    ),
-  );
-  assert.equal(solveArrow({ ...system, corner: -1 }, 0, 0), null);
-});
-
 test('with only a speed limit, the slowest joint runs at its limit most of the way', () => {
   const problem = scene(null, { use: { velocity: true } });
   const result = optimize(problem, lineGuess(problem));
@@ -227,4 +197,56 @@ test('a motion slightly over a limit is slowed down, and a hopeless one is refus
   const slowed = finish(problem, { points, duration: duration * 0.95 });
   assert.ok(slowed.ok && slowed.duration > duration * 0.95);
   assert.deepEqual(finish(problem, { points, duration: duration / 2 }).problems, ['velocity']);
+});
+
+test('the design goal is not met by the first scene, but by moving only its start', () => {
+  const judge = (changes) => {
+    const problem = createProblem({ ...mainScene, ...changes });
+    return [lineGuess(problem), searchGuess(problem)].map((guess) => optimize(problem, guess));
+  };
+  assert.deepEqual(
+    judge({}).map(({ ok }) => ok),
+    [true, true],
+  );
+  for (const changes of [{ start: [0, 0] }, { start: [0.2, -1] }, { goal: [2.6, -0.5] }]) {
+    const [line, search] = judge(changes);
+    assert.deepEqual(line.problems, ['clearance']);
+    assert.equal(line.status, 'converged'); // The optimizer didn't notice.
+    assert.ok(search.ok);
+  }
+});
+
+test('a searched guess is clear, and null when there is no way round', () => {
+  const problem = createProblem(mainScene);
+  const { path } = searchGuess(problem);
+  assert.deepEqual([path[0], path.at(-1)], [mainScene.start, mainScene.goal]);
+  assert.ok(path.every((pose) => clearance(problem, pose) >= problem.margin - 1e-9));
+  assert.equal(searchGuess(createProblem({ ...mainScene, center: [0.3, 0.75] })), null);
+});
+
+test('a start or goal inside an obstacle is noticed', () => {
+  assert.equal(blockedEnd(createProblem(mainScene)), null);
+  assert.equal(blockedEnd(createProblem({ ...mainScene, center: [1.25, 0.5] })), 'start');
+  assert.equal(blockedEnd(createProblem({ ...mainScene, center: [-1.27, 1.22] })), 'goal');
+});
+
+test('the closest moment is where the arm goes through the obstacle', () => {
+  const problem = createProblem({ ...mainScene, start: [0, 0] });
+  const { points } = optimize(problem, lineGuess(problem));
+  const { gap, pose } = closestMoment(problem, points);
+  assert.ok(gap < 0);
+  near(gap, clearance(problem, pose));
+});
+
+test('each cost depends on a few neighbouring points, and the pairs form a band', () => {
+  const problem = { ...createProblem(mainScene), segments: 11 };
+  const span = { position: 1, velocity: 2, torque: 3, clearance: 3, jerk: 4 };
+  const seen = {};
+  const points = lineGuess(problem).points.map(([a, b], i) => [a + 0.05 * (i % 3), b]);
+  for (const { kind, unknowns } of dependencies(problem, points)) {
+    const places = new Set(unknowns.map((unknown) => Math.floor(unknown / 2)));
+    seen[kind] = Math.max(seen[kind] ?? 0, places.size);
+    if (unknowns.length > 0) assert.ok(Math.max(...unknowns) - Math.min(...unknowns) < 8);
+  }
+  assert.deepEqual(seen, span);
 });

@@ -22,6 +22,7 @@
 //   const optimizer = createOptimizer(problem, lineGuess(problem));
 //   while (optimizer.status === 'running') optimizer.step();
 //   const result = finish(problem, optimizer);   // checked separately
+import { addTo, createArrow, solveArrow } from './banded-systems-math.js';
 import {
   applyBoundary,
   derivativePoints,
@@ -29,8 +30,11 @@ import {
   sample,
   segmentCount,
 } from './b-splines-math.js';
+import { ARM, LIMITS, clearance as armClearance, lineClear } from './configuration-space-math.js';
 import { armPoints } from './lib/arm.js';
+import { createRandom } from './lib/random.js';
 import { clamp, closestOnSegment, cross, distance, normalize, perp, sub } from './lib/vec.js';
+import { planPath, shortcut } from './rrt-connect-math.js';
 
 const GRAVITY = 9.81;
 const HEADROOM = 0.01; // plan to slightly less than each limit, as they are met to a tolerance
@@ -44,12 +48,9 @@ const rod = (length, mass) => ({
 });
 
 export const defaults = {
-  arm: { lengths: [1, 0.8], radius: 0.06, links: [rod(1, 3), rod(0.8, 2)] },
+  arm: { ...ARM, links: [rod(1, 3), rod(0.8, 2)] },
   limits: {
-    position: [
-      [-2.96, 2.96],
-      [-2.61, 2.61],
-    ],
+    position: LIMITS,
     velocity: [2.5, 3.5],
     torque: [70, 20],
   },
@@ -127,8 +128,8 @@ export function gaps({ arm, obstacles }, pose) {
   );
 }
 
-export const clearance = (problem, pose) =>
-  Math.min(Infinity, ...gaps(problem, pose).map(({ gap }) => gap));
+/** Gap between the arm and the nearest obstacle. */
+export const clearance = ({ arm, obstacles }, pose) => armClearance(pose, obstacles, arm);
 
 // First guesses
 
@@ -181,54 +182,29 @@ export function lineGuess(problem) {
   return { points, duration: moveTime(problem, start, goal) };
 }
 
-// The linear system
-
 /**
- * Solves [band border; border' corner] [step; last] = [rhs; rhsCorner] for a symmetric matrix,
- * after adding `damping * (diagonal + floor)` to its diagonal. `band` holds the lower triangle
- * row by row, each row from `width` left of the diagonal up to it. Returns null if the matrix
- * is not positive definite.
+ * A guess from RRT-Connect and random shortcuts, as { points, duration, path }, or null if the
+ * search finds no path. It keeps `problem.margin` from obstacles where it can.
  */
-export function solveArrow({ band, border, rhs, corner, rhsCorner, width }, damping, floor) {
-  const size = rhs.length;
-  const row = width + 1;
-  const factor = band.slice();
-  const at = (i, j) => i * row + j - i + width;
-  for (let i = 0; i < size; i++) {
-    const first = Math.max(0, i - width);
-    factor[at(i, i)] += damping * (factor[at(i, i)] + floor);
-    for (let j = first; j <= i; j++) {
-      let sum = factor[at(i, j)];
-      for (let k = Math.max(first, j - width); k < j; k++)
-        sum -= factor[at(i, k)] * factor[at(j, k)];
-      if (j < i) factor[at(i, j)] = sum / factor[at(j, j)];
-      else if (sum > 0) factor[at(i, i)] = Math.sqrt(sum);
-      else return null;
-    }
-  }
-  const substitute = (values) => {
-    const x = values.slice();
-    for (let i = 0; i < size; i++) {
-      for (let k = Math.max(0, i - width); k < i; k++) x[i] -= factor[at(i, k)] * x[k];
-      x[i] /= factor[at(i, i)];
-    }
-    for (let i = size - 1; i >= 0; i--) {
-      x[i] /= factor[at(i, i)];
-      for (let k = Math.max(0, i - width); k < i; k++) x[k] -= factor[at(i, k)] * x[i];
-    }
-    return x;
-  };
-  const byBorder = substitute(border);
-  const byRhs = substitute(rhs);
-  let pivot = corner + damping * (corner + 1);
-  let rest = rhsCorner;
-  for (let i = 0; i < size; i++) {
-    pivot -= border[i] * byBorder[i];
-    rest -= border[i] * byRhs[i];
-  }
-  if (!(pivot > 0)) return null;
-  const last = rest / pivot;
-  return { step: byRhs.map((x, i) => x - last * byBorder[i]), last };
+export function searchGuess(problem, seed = 1) {
+  const { start, goal, arm, limits, margin } = problem;
+  const room = Math.min(clearance(problem, start), clearance(problem, goal));
+  const extra = clamp(room / 2, 0, margin);
+  const obstacles = problem.obstacles.map((o) => ({ ...o, radius: o.radius + extra }));
+  const edgeFree = (a, b) => lineClear(a, b, obstacles, arm);
+  const random = createRandom(seed);
+  const path = planPath({
+    start,
+    goal,
+    bounds: limits.position,
+    isFree: (pose) => armClearance(pose, obstacles, arm) > 0,
+    edgeFree,
+    random,
+    maxIterations: 1500,
+  });
+  if (!path) return null;
+  const short = shortcut(path, { edgeFree, random, iterations: 60 });
+  return { ...pathGuess(problem, short), path: short };
 }
 
 // The optimizer
@@ -379,14 +355,9 @@ export function createOptimizer(problem, guess, { maxIterations = 200 } = {}) {
 
   function assemble(points, log) {
     const time = Math.exp(log - firstLogTime);
-    const system = {
-      band: new Float64Array(size * (WIDTH + 1)),
-      border: new Float64Array(size),
-      rhs: new Float64Array(size),
-      corner: time,
-      rhsCorner: -time,
-      width: WIDTH,
-    };
+    const system = createArrow(size, WIDTH);
+    system.corner = time;
+    system.rhsCorner = -time;
     const variables = new Int32Array(8);
     const slopes = new Float64Array(8);
     visit(points, log, (kind, index, value, gradient) => {
@@ -407,7 +378,7 @@ export function createOptimizer(problem, guess, { maxIterations = 200 } = {}) {
         const row = variables[i];
         const weighted = curvature * slopes[i];
         for (let j = 0; j <= i; j++) {
-          system.band[row * (WIDTH + 1) + variables[j] - row + WIDTH] += weighted * slopes[j];
+          addTo(system.band, row, variables[j], weighted * slopes[j]);
         }
         system.border[row] += weighted * byLogTime;
         system.rhs[row] -= weighted * residual;
@@ -434,13 +405,14 @@ export function createOptimizer(problem, guess, { maxIterations = 200 } = {}) {
   function descend() {
     const cost = costOf(self.points, logTime);
     const system = assemble(self.points, logTime);
-    let solution = solveArrow(system, damping, floor);
+    const solve = () => solveArrow(system, { damping, diagonalFloor: floor, cornerFloor: 1 });
+    let solution = solve();
     while (!solution && damping < 1e8) {
       damping = Math.max(damping * 10, 1e-8);
-      solution = solveArrow(system, damping, floor);
+      solution = solve();
     }
     if (!solution) return true;
-    const { step, last } = solution;
+    const { x: step, corner: last } = solution;
 
     let alpha = Math.min(1, 0.7 / Math.max(Math.abs(last), 1e-12));
     let slope = -system.rhsCorner * last;
@@ -560,22 +532,48 @@ export function staysClear(problem, points) {
   ).every(Boolean);
 }
 
-/** Largest speed and torque, as a fraction of each limit, and whether positions stay in range. */
-export function measureLimits({ arm, limits }, { points, duration }, perSegment = 8) {
+/** The moment when the arm is closest to an obstacle: { progress: 0 to 1, pose, gap }. */
+export function closestMoment(problem, points, perSegment = 16) {
+  const count = segmentCount(points) * perSegment;
+  let closest = { gap: Infinity };
+  for (let i = 0; i <= count; i++) {
+    const pose = sample(points, 1, i / perSegment).position;
+    const gap = clearance(problem, pose);
+    if (gap < closest.gap) closest = { progress: i / count, pose, gap };
+  }
+  return closest;
+}
+
+/**
+ * Speed and torque of each joint over a motion, as fractions of their limits:
+ * [{ time, position, velocity: [...], torque: [...] }].
+ */
+export function limitUse({ arm, limits }, { points, duration }, perSegment = 8) {
   const segments = segmentCount(points);
-  const peaks = { velocity: 0, torque: 0, inRange: true };
-  for (let i = 0; i <= segments * perSegment; i++) {
+  return Array.from({ length: segments * perSegment + 1 }, (_, i) => {
     const time = ((i / perSegment) * duration) / segments;
     const { position, velocity, acceleration } = sample(points, duration / segments, time);
     const { torque } = torques(arm, position, velocity, acceleration);
-    for (let joint = 0; joint < JOINTS; joint++) {
-      const [low, high] = limits.position[joint];
-      if (position[joint] < low - 1e-6 || position[joint] > high + 1e-6) peaks.inRange = false;
-      peaks.velocity = Math.max(peaks.velocity, Math.abs(velocity[joint]) / limits.velocity[joint]);
-      peaks.torque = Math.max(peaks.torque, Math.abs(torque[joint]) / limits.torque[joint]);
-    }
-  }
-  return peaks;
+    return {
+      time,
+      position,
+      velocity: velocity.map((v, joint) => v / limits.velocity[joint]),
+      torque: torque.map((t, joint) => t / limits.torque[joint]),
+    };
+  });
+}
+
+/** Largest speed and torque, as a fraction of each limit, and whether positions stay in range. */
+export function measureLimits(problem, motion) {
+  const samples = limitUse(problem, motion);
+  const peak = (name) => Math.max(...samples.flatMap((s) => s[name].map(Math.abs)));
+  const inRange = samples.every(({ position }) =>
+    position.every((angle, joint) => {
+      const [low, high] = problem.limits.position[joint];
+      return angle >= low - 1e-6 && angle <= high + 1e-6;
+    }),
+  );
+  return { velocity: peak('velocity'), torque: peak('torque'), inRange };
 }
 
 /**
@@ -610,4 +608,46 @@ export function optimize(problem, guess, options) {
   while (optimizer.status === 'running') optimizer.step();
   const { status, iterations } = optimizer;
   return { ...finish(problem, optimizer), status, iterations };
+}
+
+// For the demos
+
+/** The main demo's scene when the page opens. The obstacle is in the way of the straight line. */
+export const mainScene = { start: [0.2, 0.6], goal: [2.2, 0.4], center: [0.4, 1.75], radius: 0.2 };
+
+/** A problem with one disc. `use` switches limits, all on by default. */
+export const createProblem = ({ start, goal, center, radius }, use = defaults.use) => ({
+  ...defaults,
+  start,
+  goal,
+  obstacles: [{ center, radius }],
+  use,
+});
+
+/** Which end of the motion touches an obstacle: 'start', 'goal' or null. */
+export const blockedEnd = (problem) =>
+  ['start', 'goal'].find((end) => clearance(problem, problem[end]) <= 0) ?? null;
+
+/**
+ * Which unknowns each cost and constraint of a motion depends on:
+ * [{ kind, point, unknowns: [...], duration: whether it depends on the duration }].
+ * Unknown `2 * i + joint` belongs to the i-th free control point.
+ */
+export function dependencies(problem, points) {
+  const segments = segmentCount(points);
+  const margins = Array(problem.obstacles.length * 2).fill(problem.margin);
+  const terms = [];
+  visitTerms(problem, points, 0.1, margins, (kind, _, value, gradient) => {
+    const { point, weights } = gradient();
+    const unknowns = weights.flatMap((byJoint, i) =>
+      byJoint.flatMap((weight, joint) =>
+        weight !== 0 && point + i >= 3 && point + i < segments
+          ? [(point + i - 3) * JOINTS + joint]
+          : [],
+      ),
+    );
+    const duration = kind !== 'position' && kind !== 'clearance';
+    terms.push({ kind, point, unknowns, duration });
+  });
+  return terms;
 }

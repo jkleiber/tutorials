@@ -10,7 +10,8 @@ export function createLoop(element, step) {
   let previous = 0;
 
   function tick(now) {
-    const seconds = Math.min((now - previous) / 1000, 0.05);
+    // A frame's timestamp can be slightly earlier than performance.now() in update().
+    const seconds = Math.min(Math.max((now - previous) / 1000, 0), 0.05);
     previous = now;
     frame = requestAnimationFrame(tick);
     step(seconds);

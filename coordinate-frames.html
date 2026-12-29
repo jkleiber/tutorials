@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coordinate Frames and Rigid Transforms</title>
+    <meta
+      name="description"
+      content="Learn how to describe where one part of a robot is, as seen from another, by dragging and turning frames."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/coordinate-frames.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Coordinate Frames and Rigid Transforms</h1>
+
+        <h2 id="introduction">Introduction</h2>
+
+        <p>How do you describe where one part of a robot is, as seen from another?</p>
+        <p>
+          Suppose a camera on a robot spots a ball two meters ahead of the lens. That is useful to
+          the camera, but the wheels need to know where the ball is from the middle of the robot,
+          and the map needs to know where it is in the room. The ball hasn't moved. Only the place
+          we measure from has changed.
+        </p>
+        <p>
+          In this tutorial, we will first see how one point can have different coordinates. Then we
+          will build the two operations that take us from one set of coordinates to another, turning
+          and moving, and find out why their order matters. Finally, we will chain them together,
+          undo them, and take them into 3D.
+        </p>
+
+        <h2 id="frames">One point, many coordinates</h2>
+
+        <p>
+          Coordinates are directions for getting somewhere: "go 3 along, then 2 up." They mean
+          nothing until you say where you start and which way "along" is. That is what a frame does.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Frame - </strong>An origin (the place you measure from) and a set of axes (the
+            directions you measure along)
+          </p>
+          <p>
+            <em>Examples: </em> The corner of a room and its two walls, the center of a robot with
+            "forward" and "left", and a camera lens with its viewing direction.
+          </p>
+        </aside>
+        <p>
+          The demo below has two frames, A and B, and one point. The dotted lines are the directions
+          from each origin to the point: first along that frame's x axis, then along its y axis.
+          Drag the point, and watch both readings change. Then turn B without touching the point.
+        </p>
+
+        <section class="demo" id="readings-demo" aria-label="Reading a point in two frames">
+          <h3>Reading a point in two frames</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Angle of frame B <output for="angle"></output>
+                <input
+                  type="range"
+                  name="angle"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="30"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label><input type="checkbox" name="steps" checked /> Show the directions</label>
+              <button type="reset">Reset</button>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Point read in</th>
+                    <th scope="col">x</th>
+                    <th scope="col">y</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Frame A</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Frame B</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </form>
+            <div>
+              <h4>Frames</h4>
+              <canvas
+                role="img"
+                aria-label="Two frames and one point, with dotted lines along each frame's axes to the point"
+              ></canvas>
+              <p class="hint">Drag the circle, or focus the drawing and use the arrow keys.</p>
+            </div>
+          </div>
+        </section>
+        <p>
+          Turning B changed B's reading and left A's alone, even though the point stayed still. So a
+          pair of numbers is only half of the answer. Always say which frame they are in. A small
+          letter in front is a common way to write this: \({}^A p\) is point \(p\) read in frame A,
+          and \({}^B p\) is the same point read in frame B.
+        </p>
+
+        <h2 id="rotation-matrices">Turning: rotation matrices</h2>
+
+        <p>
+          Let's start with two frames that share an origin, where one is turned. Say a point reads
+          \((x, y)\) in the turned frame. To get there, we walk \(x\) along the turned x axis, then
+          \(y\) along the turned y axis. So if we know where the two turned axes point, we know
+          where the point is.
+        </p>
+        <p>
+          That is all a rotation matrix is: a note of where the axes point. The first column is the
+          turned x axis, and the second column is the turned y axis, both read in the frame we want
+          the answer in. For a counterclockwise turn by an angle \(\theta\): \[ R(\theta) =
+          \begin{bmatrix} \cos\theta &amp; -\sin\theta \\ \sin\theta &amp; \cos\theta \end{bmatrix}
+          \] and multiplying does the walking for us: \[ R \begin{bmatrix} x \\ y \end{bmatrix} = x
+          \begin{bmatrix} \cos\theta \\ \sin\theta \end{bmatrix} + y \begin{bmatrix} -\sin\theta \\
+          \cos\theta \end{bmatrix} \]
+        </p>
+        <p>
+          In the next demo, compare the tips of the two arrows with the columns of the matrix. What
+          does the matrix look like at 0 degrees, and at 90 degrees?
+        </p>
+
+        <section class="demo" id="rotation-demo" aria-label="What is in a rotation matrix?">
+          <h3>What is in a rotation matrix?</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Angle <output for="angle"></output>
+                <input
+                  type="range"
+                  name="angle"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="35"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <button type="reset">Reset</button>
+              <div class="matrices">
+                <div>
+                  <h4>R (columns: x axis, y axis)</h4>
+                  <div data-slot="matrix"></div>
+                </div>
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Point p read in</th>
+                    <th scope="col">x</th>
+                    <th scope="col">y</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Turned frame</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Fixed frame</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </form>
+            <div>
+              <h4>Axes</h4>
+              <canvas
+                role="img"
+                aria-label="The x and y axes of a turned frame on a circle of radius one, with a point that turns with them"
+              ></canvas>
+              <p class="hint">Drag the circle, or focus the drawing and use the arrow keys.</p>
+            </div>
+          </div>
+        </section>
+        <p>
+          The axes always have length 1 and stay at right angles, so a rotation never stretches or
+          bends anything. It also makes a rotation easy to undo. Turning back by the same angle is
+          the matrix with its rows and columns swapped, called the transpose: \(R^{-1} = R^T\).
+        </p>
+
+        <h2 id="order-matters">Moving, and why order matters</h2>
+
+        <p>
+          Moving is simpler: add how far the origin has moved. A turn and a move together describe
+          any placement of a rigid object.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Rigid transform - </strong>A rotation and a translation (a move) which together
+            place one frame in another. Nothing changes size or shape. It is also called a
+            <strong>pose</strong>.
+          </p>
+          <p>
+            If frame B has rotation \(R\) and its origin is at \(t\) in frame A, then a point known
+            in B reads \[ {}^A p = R \, {}^B p + t \]
+          </p>
+        </aside>
+        <p>
+          Look at the order in that equation. The point is turned first, and moved second. Would it
+          be the same the other way round? Stand up and try it: turn left and take three steps, then
+          go back and take three steps "north" before turning. Here we will always turn about the
+          fixed origin and move along the fixed axes. Play the steps to see where two copies of the
+          same shape end up.
+        </p>
+
+        <section class="demo" id="order-demo" aria-label="Turn then move, or move then turn?">
+          <h3>Turn then move, or move then turn?</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Turn by <output for="angle"></output>
+                <input
+                  type="range"
+                  name="angle"
+                  min="0"
+                  max="90"
+                  step="1"
+                  value="60"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Move along x by <output for="distance"></output>
+                <input type="range" name="distance" min="0" max="4" step="0.1" value="3.5" />
+              </label>
+              <label>
+                Steps done <output for="progress"></output>
+                <input type="range" name="progress" min="0" max="2" step="0.01" value="0" />
+              </label>
+              <button type="button" data-play>Play the steps</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Shapes</h4>
+              <canvas
+                role="img"
+                aria-label="Two shapes that start together and are turned and moved in opposite orders"
+              ></canvas>
+              <p class="step" data-slot="step"></p>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Center of the shape</th>
+                    <th scope="col">x</th>
+                    <th scope="col">y</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Turn, then move</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Move, then turn</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>
+          Both shapes face the same way at the end, but they are in different places. A turn about
+          the origin swings around anything that has already moved away from it. We can see this in
+          the equations too. Turning first gives \(R p + t\), while moving first gives \[ R (p + t)
+          = R p + R t \] where the move itself has been turned. The two only agree when the turn or
+          the move is zero.
+        </p>
+
+        <h2 id="chaining">Chaining and undoing transforms</h2>
+
+        <p>
+          Now back to the camera and the ball. The camera's pose is known from the robot, because
+          that is where it is bolted on. The robot's pose is known from the room. So we can go one
+          frame at a time: use the camera's pose to turn camera coordinates into robot coordinates,
+          then use the robot's pose to turn those into room coordinates.
+        </p>
+        <p>
+          Writing \(R p + t\) inside another \(R p + t\) soon gets messy. A neat trick is to pack
+          both parts into one matrix, and to add a 1 to the end of the point: \[ T = \begin{bmatrix}
+          R &amp; t \\ 0 &amp; 1 \end{bmatrix}, \qquad T \begin{bmatrix} p \\ 1 \end{bmatrix} =
+          \begin{bmatrix} R p + t \\ 1 \end{bmatrix} \] The 1 picks up the translation, and the
+          bottom row passes it along. Now a chain of frames is a product of matrices: \[ {}^{world}
+          p = T_{robot} \, T_{camera} \, {}^{camera} p \] Read it from right to left. The point
+          starts in the camera, and each matrix takes it one frame closer to the world.
+        </p>
+        <p>
+          To go the other way, undo each step in the opposite order, like taking off your shoes
+          before your socks. The transform turned and then moved, so its inverse moves back and then
+          turns back: \[ {}^B p = R^T \left( {}^A p - t \right) \] In matrix form this is written
+          \(T^{-1}\).
+        </p>
+        <p>
+          Drive the robot around below. While the ball lies on the floor, its world reading stays
+          fixed and the other two change. Then attach the ball to the camera. Which reading stays
+          fixed now?
+        </p>
+
+        <section class="demo" id="chain-demo" aria-label="From camera to robot to world">
+          <h3>From camera to robot to world</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Robot heading <output for="heading"></output>
+                <input
+                  type="range"
+                  name="heading"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="20"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Camera pan <output for="pan"></output>
+                <input
+                  type="range"
+                  name="pan"
+                  min="-120"
+                  max="120"
+                  step="1"
+                  value="-15"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label><input type="checkbox" name="attached" /> Attach the ball to the camera</label>
+              <button type="reset">Reset</button>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Ball read in</th>
+                    <th scope="col">x</th>
+                    <th scope="col">y</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Camera</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Robot</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">World</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </form>
+            <div>
+              <h4>View from above</h4>
+              <canvas
+                role="img"
+                aria-label="A robot with a camera, and a ball, seen from above, with the world, robot and camera frames"
+              ></canvas>
+              <p class="hint">
+                Drag the robot or the ball, or focus the drawing and use the arrow keys. N selects
+                the other one.
+              </p>
+            </div>
+          </div>
+        </section>
+        <p>
+          One more thing to try: detach the ball, and pan the camera until the ball's y reads 0 in
+          the camera frame. The camera is now looking straight at it, and x is the distance from the
+          lens. Picking the right frame often makes a question easy.
+        </p>
+
+        <h2 id="place-the-frame">Place the frame</h2>
+
+        <p>
+          Time to put it all together. The point below is fixed to frame A, so it always reads (1.5,
+          1) there, wherever you put A. Your job is to place frame B.
+        </p>
+        <p>
+          The first matrix is the pose of B in the world. The second takes A's readings straight to
+          B's readings. It goes from A up to the world, then back down into B: \[ {}^B p = T_B^{-1}
+          \, T_A \, {}^A p \]
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Place frame B so that the point reads (0, 0) in it, to
+          within 0.1. Then switch the order to "move, then turn" and do it again with only the
+          sliders.
+        </p>
+
+        <section class="demo" id="frames-demo" aria-label="Two frames and a point">
+          <h3>Two frames and a point</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Frame B</h4>
+              <label>
+                Move x <output for="x"></output>
+                <input
+                  type="range"
+                  name="x"
+                  min="-6.5"
+                  max="6.5"
+                  step="0.05"
+                  value="1.5"
+                  data-digits="2"
+                />
+              </label>
+              <label>
+                Move y <output for="y"></output>
+                <input
+                  type="range"
+                  name="y"
+                  min="-6.5"
+                  max="6.5"
+                  step="0.05"
+                  value="1"
+                  data-digits="2"
+                />
+              </label>
+              <label>
+                Turn <output for="angle"></output>
+                <input
+                  type="range"
+                  name="angle"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="-30"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <fieldset>
+                <legend>Order of the steps</legend>
+                <label
+                  ><input type="radio" name="order" value="turn-first" checked /> Turn, then
+                  move</label
+                >
+                <label
+                  ><input type="radio" name="order" value="move-first" /> Move, then turn about the
+                  world origin</label
+                >
+              </fieldset>
+              <button type="reset">Reset</button>
+            </form>
+            <div>
+              <h4>Frames</h4>
+              <canvas
+                role="img"
+                aria-label="Frames A and B in the world, with a point fixed to frame A"
+              ></canvas>
+              <p class="hint">
+                Drag an origin to move a frame, or the tip of its x axis to turn it. With the
+                keyboard, focus the drawing, use the arrow keys, and press N for the next circle.
+              </p>
+            </div>
+            <div>
+              <h4>The point</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Read in</th>
+                    <th scope="col">x</th>
+                    <th scope="col">y</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Frame A</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">World</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Frame B</th>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="matrices">
+              <div>
+                <h4>Pose of B in the world</h4>
+                <div data-slot="pose"></div>
+              </div>
+              <div>
+                <h4>From A's readings to B's</h4>
+                <div data-slot="relative"></div>
+              </div>
+            </div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+        <p>
+          A point reads (0, 0) only when it sits on the origin, so B's origin has to land on the
+          point. When B is turned first and then moved, the turn doesn't matter: once the goal is
+          reached, you can turn B freely and the reading stays at (0, 0). When the turn comes last,
+          it swings B along the dotted circle and off the point, so all three sliders affect where B
+          ends up. This is why robot code sticks to one order everywhere: rotation, then
+          translation.
+        </p>
+
+        <h2 id="roll-pitch-yaw">Turning in 3D: roll, pitch and yaw</h2>
+
+        <p>
+          In 3D everything above still works, with one more number per point: \(R\) becomes a 3 by 3
+          matrix whose columns are the x, y and z axes, and \(T\) becomes 4 by 4. The hard part is
+          that an object can now turn about any axis, not just one. Nobody wants to type nine matrix
+          entries by hand, so rotations are often given as three turns instead.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Roll, pitch and yaw - </strong>Three turns, done one after another: roll about
+            the x axis, then pitch about the y axis, then yaw about the z axis. The axes are fixed
+            and don't turn with the object.
+          </p>
+          <p>
+            The first turn sits closest to the point, so it goes on the right: \[ R = R_z(yaw) \,
+            R_y(pitch) \, R_x(roll) \]
+          </p>
+        </aside>
+        <p>
+          We use x forward, y left and z up. A positive turn follows the right-hand rule: point your
+          right thumb along the axis, and your fingers curl the positive way. One surprise is that
+          positive pitch points the nose <strong>down</strong>.
+        </p>
+
+        <section class="demo" id="rpy-demo" aria-label="Roll, pitch and yaw">
+          <h3>Roll, pitch and yaw</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Roll <output for="roll"></output>
+                <input
+                  type="range"
+                  name="roll"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="30"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Pitch <output for="pitch"></output>
+                <input
+                  type="range"
+                  name="pitch"
+                  min="-90"
+                  max="90"
+                  step="1"
+                  value="-20"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Yaw <output for="yaw"></output>
+                <input
+                  type="range"
+                  name="yaw"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="-15"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Turns done <output for="progress"></output>
+                <input type="range" name="progress" min="0" max="3" step="0.01" value="3" />
+              </label>
+              <button type="button" data-play>Play the steps</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Box</h4>
+              <canvas
+                role="img"
+                aria-label="A box in 3D with its x, y and z axes, turned by roll, pitch and yaw"
+              ></canvas>
+              <p class="step" data-slot="step"></p>
+              <div class="matrices">
+                <div>
+                  <h4>R (columns: x, y and z axis)</h4>
+                  <div data-slot="matrix"></div>
+                </div>
+              </div>
+              <p class="hint">
+                The dashed axes are fixed. The arrows turn with the box, and x comes out of its
+                orange front.
+              </p>
+            </div>
+          </div>
+        </section>
+        <p>
+          Now set pitch to 90 degrees, then move roll and yaw in turn. Both spin the box about the
+          same vertical line, in opposite directions. One way of turning has gone missing. This is
+          called gimbal lock, and it is why programs usually store the matrix and only use roll,
+          pitch and yaw to talk to people. Other programs also use other orders, so always check the
+          convention before copying three angles from one to another.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> plans fast motions for robot arms.
+          Its
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/include/swoop/model.hpp#L20"
+            >Pose and rpyToMatrix</a
+          >
+          are the ideas on this page in a few lines of C++. A <code>Pose</code> holds a 3 by 3
+          rotation and a translation. Multiplying it by a point turns and then moves the point:
+        </p>
+        <pre><code>Vec3 operator*(const Vec3&amp; point) const { return rotation * point + translation; }</code></pre>
+        <p>
+          Multiplying it by another <code>Pose</code> chains the two. The rotations multiply, and
+          the inner translation is treated like any other point:
+        </p>
+        <pre><code>return {rotation * other.rotation, rotation * other.translation + translation};</code></pre>
+        <p>
+          This is the same as multiplying the 4 by 4 matrices, without storing the bottom row that
+          never changes. <code>rpyToMatrix</code> uses the fixed-axis order from the last section,
+          which is also the order used by URDF, a common file format for describing robots.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+
+        <p>In this tutorial, you learned how to move between points of view:</p>
+        <ul>
+          <li>A frame is an origin and a set of axes, and coordinates need a frame</li>
+          <li>The columns of a rotation matrix are the turned axes</li>
+          <li>Turning and then moving is not the same as moving and then turning</li>
+          <li>Transforms chain by multiplying, and are undone in the opposite order</li>
+          <li>Roll, pitch and yaw describe a 3D rotation as three turns about fixed axes</li>
+        </ul>
+        <p>
+          A robot arm is a chain of frames, one for each link, where every joint changes one of the
+          transforms. In the next tutorial,
+          <a href="forward-kinematics.html">forward kinematics</a>, we will use this to find the
+          gripper from the joint angles.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

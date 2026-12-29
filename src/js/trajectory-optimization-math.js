@@ -22,6 +22,7 @@
 //   const optimizer = createOptimizer(problem, lineGuess(problem));
 //   while (optimizer.status === 'running') optimizer.step();
 //   const result = finish(problem, optimizer);   // checked separately
+import { addTo, createArrow, solveArrow } from './banded-systems-math.js';
 import {
   applyBoundary,
   derivativePoints,
@@ -206,56 +207,6 @@ export function searchGuess(problem, seed = 1) {
   return { ...pathGuess(problem, short), path: short };
 }
 
-// The linear system
-
-/**
- * Solves [band border; border' corner] [step; last] = [rhs; rhsCorner] for a symmetric matrix,
- * after adding `damping * (diagonal + floor)` to its diagonal. `band` holds the lower triangle
- * row by row, each row from `width` left of the diagonal up to it. Returns null if the matrix
- * is not positive definite.
- */
-export function solveArrow({ band, border, rhs, corner, rhsCorner, width }, damping, floor) {
-  const size = rhs.length;
-  const row = width + 1;
-  const factor = band.slice();
-  const at = (i, j) => i * row + j - i + width;
-  for (let i = 0; i < size; i++) {
-    const first = Math.max(0, i - width);
-    factor[at(i, i)] += damping * (factor[at(i, i)] + floor);
-    for (let j = first; j <= i; j++) {
-      let sum = factor[at(i, j)];
-      for (let k = Math.max(first, j - width); k < j; k++)
-        sum -= factor[at(i, k)] * factor[at(j, k)];
-      if (j < i) factor[at(i, j)] = sum / factor[at(j, j)];
-      else if (sum > 0) factor[at(i, i)] = Math.sqrt(sum);
-      else return null;
-    }
-  }
-  const substitute = (values) => {
-    const x = values.slice();
-    for (let i = 0; i < size; i++) {
-      for (let k = Math.max(0, i - width); k < i; k++) x[i] -= factor[at(i, k)] * x[k];
-      x[i] /= factor[at(i, i)];
-    }
-    for (let i = size - 1; i >= 0; i--) {
-      x[i] /= factor[at(i, i)];
-      for (let k = Math.max(0, i - width); k < i; k++) x[k] -= factor[at(i, k)] * x[i];
-    }
-    return x;
-  };
-  const byBorder = substitute(border);
-  const byRhs = substitute(rhs);
-  let pivot = corner + damping * (corner + 1);
-  let rest = rhsCorner;
-  for (let i = 0; i < size; i++) {
-    pivot -= border[i] * byBorder[i];
-    rest -= border[i] * byRhs[i];
-  }
-  if (!(pivot > 0)) return null;
-  const last = rest / pivot;
-  return { step: byRhs.map((x, i) => x - last * byBorder[i]), last };
-}
-
 // The optimizer
 
 const JOINTS = 2;
@@ -404,14 +355,9 @@ export function createOptimizer(problem, guess, { maxIterations = 200 } = {}) {
 
   function assemble(points, log) {
     const time = Math.exp(log - firstLogTime);
-    const system = {
-      band: new Float64Array(size * (WIDTH + 1)),
-      border: new Float64Array(size),
-      rhs: new Float64Array(size),
-      corner: time,
-      rhsCorner: -time,
-      width: WIDTH,
-    };
+    const system = createArrow(size, WIDTH);
+    system.corner = time;
+    system.rhsCorner = -time;
     const variables = new Int32Array(8);
     const slopes = new Float64Array(8);
     visit(points, log, (kind, index, value, gradient) => {
@@ -432,7 +378,7 @@ export function createOptimizer(problem, guess, { maxIterations = 200 } = {}) {
         const row = variables[i];
         const weighted = curvature * slopes[i];
         for (let j = 0; j <= i; j++) {
-          system.band[row * (WIDTH + 1) + variables[j] - row + WIDTH] += weighted * slopes[j];
+          addTo(system.band, row, variables[j], weighted * slopes[j]);
         }
         system.border[row] += weighted * byLogTime;
         system.rhs[row] -= weighted * residual;
@@ -459,13 +405,14 @@ export function createOptimizer(problem, guess, { maxIterations = 200 } = {}) {
   function descend() {
     const cost = costOf(self.points, logTime);
     const system = assemble(self.points, logTime);
-    let solution = solveArrow(system, damping, floor);
+    const solve = () => solveArrow(system, { damping, diagonalFloor: floor, cornerFloor: 1 });
+    let solution = solve();
     while (!solution && damping < 1e8) {
       damping = Math.max(damping * 10, 1e-8);
-      solution = solveArrow(system, damping, floor);
+      solution = solve();
     }
     if (!solution) return true;
-    const { step, last } = solution;
+    const { x: step, corner: last } = solution;
 
     let alpha = Math.min(1, 0.7 / Math.max(Math.abs(last), 1e-12));
     let slope = -system.rhsCorner * last;

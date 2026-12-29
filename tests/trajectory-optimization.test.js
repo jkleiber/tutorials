@@ -17,7 +17,6 @@ import {
   optimize,
   pathGuess,
   searchGuess,
-  solveArrow,
   staysClear,
   torques,
   visitTerms,
@@ -111,41 +110,6 @@ test('every term of the cost has the right slope for every unknown', () => {
       );
     }
   }
-});
-
-test('the arrow solver solves its system, and refuses an indefinite one', () => {
-  const [size, width] = [12, 3];
-  const full = Array.from({ length: size + 1 }, () => Array(size + 1).fill(0));
-  for (let i = 0; i <= size; i++) {
-    for (let j = 0; j < i; j++) {
-      if (i === size || i - j <= width) full[i][j] = full[j][i] = spread(1);
-    }
-    full[i][i] = 12;
-  }
-  const rhs = Array.from({ length: size + 1 }, () => spread(5));
-  const band = new Float64Array(size * (width + 1));
-  for (let i = 0; i < size; i++) {
-    for (let j = Math.max(0, i - width); j <= i; j++)
-      band[i * (width + 1) + j - i + width] = full[i][j];
-  }
-  const system = {
-    band,
-    border: Float64Array.from(full[size].slice(0, size)),
-    rhs: Float64Array.from(rhs.slice(0, size)),
-    corner: full[size][size],
-    rhsCorner: rhs[size],
-    width,
-  };
-  const { step, last } = solveArrow(system, 0, 0);
-  const solution = [...step, last];
-  full.forEach((row, i) =>
-    near(
-      row.reduce((sum, x, j) => sum + x * solution[j], 0),
-      rhs[i],
-      1e-9,
-    ),
-  );
-  assert.equal(solveArrow({ ...system, corner: -1 }, 0, 0), null);
 });
 
 test('with only a speed limit, the slowest joint runs at its limit most of the way', () => {

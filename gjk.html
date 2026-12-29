@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The GJK Distance Algorithm</title>
+    <meta
+      name="description"
+      content="Learn how the GJK algorithm measures the distance between any two convex shapes, by predicting each of its steps yourself."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/gjk.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>The GJK Distance Algorithm</h1>
+
+        <h2 id="introduction">Introduction</h2>
+        <p>How can one algorithm measure the distance between any two convex shapes?</p>
+        <p>
+          In the tutorial on <a href="collision-shapes.html">collision shapes</a>, we measured the
+          distance between simple shapes, and left one step open: finding the closest points of two
+          shapes that are apart. We could write separate code for every pair, such as box and
+          capsule, or capsule and triangle. With five kinds of shape, that is already fifteen pairs,
+          each with its own special cases for corners, edges and sides.
+        </p>
+        <p>
+          The GJK algorithm replaces all of that. It is named after Gilbert, Johnson and Keerthi,
+          who published it in 1988, and it is still at the heart of many physics engines and robot
+          planners. It never asks what kind of shape it is looking at. It only asks one simple
+          question, over and over:
+          <strong>which of your points is furthest in this direction?</strong>
+        </p>
+        <p>
+          In this tutorial, we will build up GJK from three ideas: support points, the Minkowski
+          difference, and the simplex. Then you will play the part of the algorithm yourself.
+        </p>
+
+        <h2 id="convex-shapes">Convex shapes</h2>
+        <p>GJK needs shapes without dents. The word for that is convex.</p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Convex - </strong>A shape is convex if the straight line between any two of its
+            points stays inside the shape.
+          </p>
+          <p>
+            <em>Examples: </em>Spheres, boxes, capsules and triangles are convex. A donut, a star
+            and a coffee mug are not.
+          </p>
+        </aside>
+        <p>Drag the corner below until the line between its two neighbors leaves the shape.</p>
+        <section class="demo" id="convex-demo" aria-label="Make a dent">
+          <h3>Make a dent</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Shape</h4>
+              <canvas
+                role="img"
+                aria-label="A shape with five corners, one of which can be dragged, and a line between its neighbors"
+              ></canvas>
+              <p class="hint">
+                Drag the white handle, or focus the drawing and use the arrow keys.
+              </p>
+            </div>
+            <form>
+              <h4>Is it convex?</h4>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Result</th>
+                    <td data-value="convex"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+          </div>
+        </section>
+        <p>
+          Why does it matter? On a convex shape, there are no dead ends. If you walk along the edge
+          and keep getting closer to a target, you will end up at the closest point. On a shape with
+          a dent, you could get stuck in the wrong place. A part that is not convex can still be
+          used, by covering it with several convex pieces.
+        </p>
+
+        <h2 id="support-points">Support points</h2>
+        <p>
+          Pick a direction, and slide a straight line across the shape in that direction, like a
+          squeegee across a window. The last point it touches as it leaves the shape is the support
+          point.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Support point - </strong>The point of a shape that is furthest in a given
+            direction \(d\). For a shape \(A\), we write it as \[ S_A(d) = \text{the point } p
+            \text{ of } A \text{ with the largest } p \cdot d \]
+          </p>
+          <p>The dot product \(p \cdot d\) tells us how far along \(d\) the point is.</p>
+        </aside>
+        <p>Support points are easy to compute, which is what makes GJK so general:</p>
+        <ul>
+          <li>
+            <strong>Any set of corners:</strong> compute \(p \cdot d\) for each corner, and keep the
+            largest.
+          </li>
+          <li>
+            <strong>Box:</strong> for each side direction, go to the end that \(d\) points to. There
+            is no need to try all the corners.
+          </li>
+          <li>
+            <strong>Circle or sphere:</strong> start at the center, and move one radius along \(d\).
+          </li>
+        </ul>
+        <p>
+          Turn the arrow and watch the support point jump from corner to corner. The numbers are \(p
+          \cdot d\) for each corner. What happens when the dashed line lies flat against a side?
+        </p>
+        <section class="demo" id="support-demo" aria-label="Find the support point">
+          <h3>Find the support point</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Shape<select name="shape">
+                  <option value="triangle">Triangle</option>
+                  <option value="box">Box</option>
+                  <option value="kite">Kite</option>
+                  <option value="pentagon" selected>Pentagon</option>
+                  <option value="circle">Circle</option>
+                </select></label
+              >
+              <label
+                >Direction <output for="direction"></output
+                ><input
+                  type="range"
+                  name="direction"
+                  min="0"
+                  max="360"
+                  step="1"
+                  value="40"
+                  data-digits="0"
+                  data-unit="°"
+              /></label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Support point (cm)</th>
+                    <td data-value="support"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Distance along the arrow</th>
+                    <td data-value="reach"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Shape</h4>
+              <canvas
+                role="img"
+                aria-label="A shape, an arrow for the direction, and the support point where a line square to the arrow leaves the shape"
+              ></canvas>
+              <p class="hint">Drag the white handle around, or use the slider.</p>
+            </div>
+          </div>
+        </section>
+        <p>
+          When the line lies flat on a side, both ends of that side are equally far. That is a tie,
+          and either corner is a correct answer. We will meet ties again in a moment.
+        </p>
+
+        <h2 id="minkowski-difference">The Minkowski difference</h2>
+        <p>
+          Now for the trick that makes everything simpler. We have two shapes, and want the shortest
+          arrow between them. An arrow from a point \(b\) to a point \(a\) is \(a - b\). So let's
+          draw <strong>all</strong> of those arrows, from every point of B to every point of A, and
+          let all of them start at the origin, \((0, 0)\). Their tips fill a new shape.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Minkowski difference - </strong>The shape made of every point of A minus every
+            point of B: \[ A \ominus B = \{\, a - b \;:\; a \in A,\ b \in B \,\} \]
+          </p>
+        </aside>
+        <p>
+          Each point of this new shape stands for a pair of points, one on A and one on B. Its
+          distance from the origin is the distance between that pair. So:
+        </p>
+        <ul>
+          <li>
+            The shortest distance between A and B is the distance from the origin to the Minkowski
+            difference.
+          </li>
+          <li>
+            If A and B share a point, then \(a - b = 0\) for that point, and so
+            <strong>the origin is inside</strong>.
+          </li>
+        </ul>
+        <p>
+          A question about two shapes has turned into a question about one shape and one point. If
+          both shapes are convex, their Minkowski difference is convex too.
+        </p>
+        <p>
+          Drag the shapes and compare the two green arrows. They are always the same arrow. Then
+          make the shapes overlap, and look at the origin.
+        </p>
+        <section class="demo" id="difference-demo" aria-label="Two shapes become one">
+          <h3>Two shapes become one</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Shapes A and B</h4>
+              <canvas
+                data-scene
+                role="img"
+                aria-label="Two draggable shapes and the shortest arrow from B to A"
+              ></canvas>
+              <p class="hint">
+                Drag a white handle, or focus the drawing and use the arrow keys. N selects the next
+                handle.
+              </p>
+            </div>
+            <div>
+              <h4>Minkowski difference</h4>
+              <canvas
+                data-difference
+                role="img"
+                aria-label="The Minkowski difference of the two shapes, and the shortest arrow from the origin to it"
+              ></canvas>
+            </div>
+            <form>
+              <label
+                ><input type="checkbox" name="corners" /> Show every corner of A minus every corner
+                of B</label
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Distance from A to B</th>
+                    <td data-value="gap"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Distance from the origin</th>
+                    <td data-value="origin"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>
+          Building this whole shape would be a lot of work, especially in 3D. We never have to. All
+          that GJK needs is its support points, and those come straight from the two original
+          shapes. To make \(a - b\) reach as far as possible along \(d\), take the point of A
+          furthest that way, and the point of B furthest the opposite way:
+        </p>
+        <p>\[ S_{A \ominus B}(d) = S_A(d) - S_B(-d) \]</p>
+
+        <h2 id="simplex">Closing in with a simplex</h2>
+        <p>
+          GJK keeps a small set of points of the Minkowski difference, and moves it closer to the
+          origin step by step.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Simplex - </strong>The simplest shape you can make from a few points: a single
+            point, a line segment, or a triangle. In 3D there is also the tetrahedron, with four
+            points.
+          </p>
+        </aside>
+        <p>
+          Because the Minkowski difference is convex, a simplex between any of its points is inside
+          it. So the point of the simplex closest to the origin is always a real candidate: the true
+          distance can only be the same or shorter.
+        </p>
+        <p>
+          When a new point comes in, we also throw out points that no longer help. This is called
+          <strong>reducing</strong> the simplex. If the closest point is in the middle of an edge,
+          only the two ends of that edge matter. If it is right at a corner, only that corner
+          matters.
+        </p>
+        <p>
+          The closest point is a blend of the points that we keep. For an edge from \(P\) to \(Q\),
+          it is
+        </p>
+        <p>
+          \[ v = (1 - t) \, P + t \, Q, \qquad t = \frac{-P \cdot (Q - P)}{(Q - P) \cdot (Q - P)} \]
+        </p>
+        <p>
+          If \(t\) is between 0 and 1, the closest point is on the edge itself. If not, one of the
+          ends is closer. Drag the points below, and find a case that keeps one, two and all three
+          of them.
+        </p>
+        <section class="demo" id="simplex-demo" aria-label="Reduce a simplex">
+          <h3>Reduce a simplex</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Simplex</h4>
+              <canvas
+                role="img"
+                aria-label="Three draggable points P, Q and R, the origin, and the closest point of the triangle to the origin. Points that are kept are ringed."
+              ></canvas>
+              <p class="hint">
+                Drag a white handle, or focus the drawing and use the arrow keys. N selects the next
+                handle.
+              </p>
+            </div>
+            <form>
+              <h4>What is kept</h4>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Keep</th>
+                    <td data-value="part"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Closest point</th>
+                    <td data-value="weights"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Distance</th>
+                    <td data-value="distance"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+          </div>
+        </section>
+        <p>
+          Keep all three, and the origin is inside the triangle. The shapes overlap, and we are
+          done.
+        </p>
+
+        <h2 id="algorithm">The algorithm</h2>
+        <p>
+          Now we have all the pieces. Say that \(v\) is the point of our simplex closest to the
+          origin. We would like to get even closer, so we look in the direction from \(v\) to the
+          origin, which is \(-v\), and ask for the support point there.
+        </p>
+        <aside class="callout">
+          <h3>GJK</h3>
+          <ol>
+            <li>
+              Start with any point of the Minkowski difference, such as the center of A minus the
+              center of B. Call it \(v\).
+            </li>
+            <li>If \(v\) is at the origin, the shapes overlap. Stop.</li>
+            <li>Find the support point \(w\) in the direction \(-v\).</li>
+            <li>
+              If \(w\) is no further along that direction than \(v\) is, stop. The distance is the
+              length of \(v\).
+            </li>
+            <li>
+              Add \(w\) to the simplex, reduce it, and let \(v\) be its new closest point. Go back
+              to step 2.
+            </li>
+          </ol>
+        </aside>
+
+        <h2 id="stopping">Knowing when to stop</h2>
+        <p>
+          Step 4 deserves a closer look, because it is why we can trust the answer. The support
+          point \(w\) is the furthest that the whole shape reaches towards the origin. Imagine a
+          wall through \(w\), square to the arrow. The entire Minkowski difference is behind that
+          wall. If the wall goes through \(v\) as well, then nothing in the shape is closer to the
+          origin than \(v\).
+        </p>
+        <p>In numbers, the true distance is stuck between two values that we know:</p>
+        <p>
+          \[ \frac{v \cdot w}{\lVert v \rVert} \;\le\; \text{distance} \;\le\; \lVert v \rVert \]
+        </p>
+        <p>
+          On the right is the best point so far. On the left is how far away the wall is. When the
+          two meet, the search is over. Computers round their numbers, so in practice we stop when
+          they agree to within a tiny tolerance.
+        </p>
+
+        <h2 id="play-gjk">Be the algorithm</h2>
+        <p>
+          In this demo, you choose the support points. The red arrow points from \(v\) to the
+          origin. Click the corner of the Minkowski difference that is furthest along the arrow,
+          then press Step to see whether GJK agrees. The corner that GJK took gets a green ring.
+          Remember to predict the last step too: the one where GJK finds out that it cannot get any
+          closer.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Predict the next support point before pressing Step, for a
+          full run of at least three steps. If two corners are tied, either one counts.
+        </p>
+        <section class="demo" id="gjk-demo" aria-label="Predict the next support point">
+          <h3>Predict the next support point</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Minkowski difference</h4>
+              <canvas
+                data-difference
+                role="img"
+                aria-label="The Minkowski difference with its corners, the origin, the current simplex in green and an arrow from its closest point to the origin"
+              ></canvas>
+              <p class="hint">
+                Click a corner to predict it. Or focus the drawing, choose with the left and right
+                arrow keys, and press Enter to step.
+              </p>
+              <button type="button" data-step>Step</button>
+              <p><br /><span data-note role="status"></span></p>
+            </div>
+            <div>
+              <h4>Shapes A and B</h4>
+              <canvas
+                data-scene
+                role="img"
+                aria-label="Two draggable shapes, the points of the last support point, and the closest points so far"
+              ></canvas>
+              <p class="hint">Drag a shape to start a new run.</p>
+            </div>
+
+            <form>
+              <label
+                >Shape A<select name="shapeA">
+                  <option value="triangle">Triangle</option>
+                  <option value="box">Box</option>
+                  <option value="kite">Kite</option>
+                  <option value="pentagon" selected>Pentagon</option>
+                </select></label
+              ><label
+                >Shape B<select name="shapeB">
+                  <option value="triangle" selected>Triangle</option>
+                  <option value="box">Box</option>
+                  <option value="kite">Kite</option>
+                  <option value="pentagon">Pentagon</option>
+                </select></label
+              >
+
+              <button type="button" class="secondary" data-restart>Restart run</button
+              ><button type="button" class="secondary" data-shuffle>New shapes</button
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Steps</th>
+                    <td data-value="steps"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Predicted right</th>
+                    <td data-value="score"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Distance so far</th>
+                    <td data-value="distance"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+        <p>
+          Notice how few steps it takes. GJK never looks at most of the corners, and it doesn't care
+          that some of these shapes have odd angles. The closest points on A and B come for free.
+          Every point of the simplex remembers which \(a\) and \(b\) it came from, so the same blend
+          that gives \(v\) also gives the closest point on each shape.
+        </p>
+
+        <h2 id="overlap">What GJK can't tell you</h2>
+        <p>
+          When the shapes overlap, GJK finds a simplex around the origin and stops. It has proven
+          that the shapes share a point, but that is all. For a
+          <a href="collision-shapes.html#signed-distance">signed distance</a> we also need the
+          depth: how far is the origin from the <strong>nearest edge</strong> of the Minkowski
+          difference? The simplex can't answer that. Its own edges usually cut through the middle of
+          the shape, and GJK had no reason to look for the real edges near the origin.
+        </p>
+        <p>
+          Slide A through B and compare the two curves. The green triangle is all that GJK knows,
+          and the red dashed line is the depth that it misses.
+        </p>
+        <section class="demo" id="overlap-demo" aria-label="Slide through an overlap">
+          <h3>Slide through an overlap</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Shapes A and B</h4>
+              <canvas
+                data-scene
+                role="img"
+                aria-label="Shape A at the chosen position, near or over shape B"
+              ></canvas>
+            </div>
+            <div>
+              <h4>Minkowski difference</h4>
+              <canvas
+                data-difference
+                role="img"
+                aria-label="The Minkowski difference, the last simplex that GJK found, and the shortest line from the origin to the edge"
+              ></canvas>
+            </div>
+            <form>
+              <label
+                >Position of A <output for="x"></output
+                ><input
+                  type="range"
+                  name="x"
+                  min="-18"
+                  max="18"
+                  step="0.2"
+                  value="-18"
+                  data-unit=" cm" /></label
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">GJK</th>
+                    <td data-value="gjk"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Signed distance</th>
+                    <td data-value="signed"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="wide" data-plot></div>
+          </div>
+        </section>
+        <p>There are a few ways to get the depth:</p>
+        <ul>
+          <li>
+            Use another method for overlaps, like the
+            <a href="collision-shapes.html#separating-axis-test">separating axis test</a> for boxes.
+          </li>
+          <li>
+            Continue from GJK's last simplex and grow it outward until it reaches the nearest edge.
+            This is known as the expanding polytope algorithm, or EPA.
+          </li>
+          <li>
+            Give the shapes a rounding radius, and run GJK on the smaller cores inside. As long as
+            the cores stay apart, the distance minus the radii is correct, even when the rounded
+            shapes overlap.
+          </li>
+        </ul>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a>, a trajectory optimizer for robot
+          arms, uses GJK to measure between box cores that are apart. The code follows the steps
+          above:
+        </p>
+        <ul>
+          <li>
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/distance.cpp#L201"
+              >gjk</a
+            >
+            starts from the difference of the two centers, just like our demo, and gives up on
+            improving when the support point is no closer.
+          </li>
+          <li>
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/distance.cpp#L151"
+              >reduceSimplex</a
+            >
+            tries every corner, edge, triangle and the tetrahedron, and keeps the best. That is at
+            most 15 tiny problems. Many versions of GJK use clever case distinctions instead, which
+            are faster but easier to get wrong.
+          </li>
+        </ul>
+        <p>
+          For boxes that overlap, swoop combines two ideas from the last section: the rounding radii
+          are subtracted at the end, and the separating axis test gives the depth when the cores
+          themselves overlap.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>
+          GJK measures the distance between any two convex shapes by asking for one support point at
+          a time. The Minkowski difference turns two shapes into one, the simplex closes in on the
+          origin, and the support point itself tells us when to stop. It does not give the depth of
+          an overlap, so it is usually paired with another method.
+        </p>
+        <p>
+          We can now measure the distance between two shapes at one moment in time. But a robot
+          moves, and a lot can happen between two moments. In
+          <a href="continuous-collision.html">the next tutorial</a>, we will check a whole motion.
+        </p>
+
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

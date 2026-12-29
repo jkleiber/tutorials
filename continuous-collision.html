@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Continuous Collision Checking</title>
+    <meta
+      name="description"
+      content="Learn why checking a motion frame by frame can miss a collision, and how conservative advancement checks all of it."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/continuous-collision.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Continuous Collision Checking</h1>
+
+        <h2 id="introduction">Introduction</h2>
+        <p>The arm is clear in every frame you checked. Is it safe?</p>
+        <p>
+          In the last tutorials, we learned to measure the
+          <a href="collision-shapes.html">signed distance</a> between two shapes at one moment. A
+          planner, however, produces a motion: a pose for every moment between the start and the
+          end. The obvious way to check it is to stop the clock at some evenly spaced moments, and
+          measure the distance at each one.
+        </p>
+        <p>
+          In this tutorial, we will see how that can go badly wrong. Then we will use one extra
+          piece of knowledge, how fast the arm can move, to check a whole motion without leaving any
+          holes.
+        </p>
+
+        <h2 id="tunnelling">Tunnelling</h2>
+        <p>
+          Think of a film of a ball flying at a thin wall. In one frame the ball is in front of the
+          wall. In the next, it is behind it. No single frame shows a collision, and yet the ball
+          can't have got there without one.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Tunnelling - </strong>A collision check misses a contact, because the contact
+            started and ended between two of the moments that were checked.
+          </p>
+        </aside>
+        <p>
+          How far does the ball move between two checks? If it moves at a speed \(v\), and we check
+          every \(\Delta t\) seconds, it moves \(v \, \Delta t\). The ball touches the wall for as
+          long as it takes to travel the width of the wall plus its own width. So a hit can slip
+          through whenever
+        </p>
+        <p>\[ v \, \Delta t &gt; w_{ball} + w_{wall} \]</p>
+        <p>
+          Below, the outlines are the only moments that get checked. Drag the wall to a place where
+          every check says "clear".
+        </p>
+        <section class="demo" id="tunnel-demo" aria-label="A ball and a thin wall">
+          <h3>A ball and a thin wall</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Speed of the ball <output for="speed"></output
+                ><input
+                  type="range"
+                  name="speed"
+                  min="0.5"
+                  max="4"
+                  step="0.1"
+                  value="2"
+                  data-digits="1"
+                  data-unit=" m/s" /></label
+              ><label
+                >Time between checks <output for="interval"></output
+                ><input
+                  type="range"
+                  name="interval"
+                  min="5"
+                  max="80"
+                  step="1"
+                  value="40"
+                  data-digits="0"
+                  data-unit=" ms" /></label
+              ><label
+                >Thickness of the wall <output for="thickness"></output
+                ><input
+                  type="range"
+                  name="thickness"
+                  min="0.5"
+                  max="6"
+                  step="0.5"
+                  value="1"
+                  data-digits="1"
+                  data-unit=" cm" /></label
+              ><button type="button" data-play>Play in slow motion</button
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Checks</h4>
+              <canvas
+                role="img"
+                aria-label="A ball drawn at each moment that is checked, on its way through a wall that can be dragged"
+              ></canvas>
+              <p class="hint">
+                Drag the wall by its white handle, or focus the drawing and use the arrow keys.
+              </p>
+            </div>
+            <div class="wide">
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Movement between two checks</th>
+                    <td data-value="step"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Ball and wall together</th>
+                    <td data-value="both"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">These checks say</th>
+                    <td data-value="result"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Could a wall be missed?</th>
+                    <td data-value="possible"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>
+          The first fix that comes to mind is to check more often. That works, but how often is
+          often enough? A thinner wall or a faster ball needs more checks, and so does a wall that
+          is only grazed. If we pick a number that is safe for the worst case, we waste most of our
+          checks on moments when nothing is anywhere near. Checking distances is often where a
+          planner spends most of its time, so this matters.
+        </p>
+
+        <h2 id="closing-speed">How fast can a gap close?</h2>
+        <p>
+          There is a better question to ask. Say the arm is 40 cm from a pole, and no part of the
+          arm can move faster than 2 m/s. Then for the next 0.2 seconds, it
+          <strong>cannot</strong> reach the pole, whatever it does. We don't need to look during
+          that time.
+        </p>
+        <p>
+          So we need a speed limit for the gap. The pole stands still, so the gap can't close faster
+          than the fastest point of the arm moves. When a single joint turns, the points further
+          from it move faster:
+        </p>
+        <p>\[ \text{speed} = |\omega| \, r \]</p>
+        <p>
+          where \(\omega\) is how fast the joint turns, in radians per second, and \(r\) is the
+          distance from the joint. For several joints, we take the worst case for each one, and add
+          them up:
+        </p>
+        <p>\[ v_{max} = \sum_j |\omega_j| \, R_j \]</p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Reach - </strong>\(R_j\) is the furthest that any point of the link could ever
+            be from joint \(j\), with everything between them stretched out straight. Don't forget
+            to include the thickness of the link.
+          </p>
+        </aside>
+        <p>
+          This number never depends on the pose, so we only have to work it out once for the whole
+          motion. It is usually too high: the arm is rarely stretched out, and the joints often work
+          against each other. That is fine. A limit that is too high costs some extra checks. A
+          limit that is too low would break the promise.
+        </p>
+        <p>
+          Try to make the fastest point on the last link reach 100% of the bound. Can you ever get
+          past it? The arrows show how the elbow and the tip are moving, and the dashed circles show
+          the reach of each joint.
+        </p>
+        <section class="demo" id="speed-demo" aria-label="Speed limit of an arm">
+          <h3>Speed limit of an arm</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Joint speeds</h4>
+              <label
+                >Shoulder <output for="shoulder"></output
+                ><input
+                  type="range"
+                  name="shoulder"
+                  min="-3"
+                  max="3"
+                  step="0.1"
+                  value="2"
+                  data-digits="1"
+                  data-unit=" rad/s" /></label
+              ><label
+                >Elbow <output for="elbow"></output
+                ><input
+                  type="range"
+                  name="elbow"
+                  min="-3"
+                  max="3"
+                  step="0.1"
+                  value="-1.5"
+                  data-digits="1"
+                  data-unit=" rad/s" /></label
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                role="img"
+                aria-label="A two-link arm with arrows for the velocity of its elbow and tip, and circles for the reach of its joints"
+              ></canvas>
+              <p class="hint">
+                Drag the elbow and the tip, or focus the drawing and use the arrow keys. N selects
+                the next handle.
+              </p>
+            </div>
+            <div class="wide">
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Shoulder</th>
+                    <td data-value="shoulder"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Elbow</th>
+                    <td data-value="elbow"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Bound: both added up</th>
+                    <td data-value="bound"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Fastest point right now</th>
+                    <td data-value="fastest"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>
+          If this arm is new to you,
+          <a href="forward-kinematics.html">forward kinematics</a> explains how the joint angles
+          place the elbow and the tip, and <a href="jacobians.html">Jacobians</a> cover the exact
+          speed of a point. Here a simple limit is enough.
+        </p>
+
+        <h2 id="conservative-advancement">Conservative advancement</h2>
+        <p>
+          Now we can turn the speed limit into an algorithm. Measure the gap \(d\). It needs at
+          least
+        </p>
+        <p>\[ \Delta t = \frac{d}{v_{max}} \]</p>
+        <p>
+          seconds to close. Jump ahead by exactly that much, and measure again. Every time, we land
+          at a moment that we know we can reach without a collision.
+        </p>
+        <aside class="callout">
+          <h3>Conservative advancement</h3>
+          <ol>
+            <li>Start at the beginning of the motion.</li>
+            <li>Measure the gap \(d\) between the arm and the obstacle.</li>
+            <li>If the gap is smaller than a tiny tolerance, report a contact.</li>
+            <li>If this is the end of the motion, report that it is clear.</li>
+            <li>Jump ahead by \(d / v_{max}\), but not past the end. Go back to step 2.</li>
+          </ol>
+        </aside>
+        <p>
+          The word "conservative" means that it never makes a mistake in the dangerous direction.
+          The tolerance is there because the jumps get smaller and smaller as the arm approaches a
+          contact, and would never quite reach it. We use 1 mm. The price is that passing within 1
+          mm counts as a contact too.
+        </p>
+        <p>
+          With more than one link, each has its own gap and its own speed limit. We compute the safe
+          time for each one, and jump by the shortest.
+        </p>
+        <p>
+          Press Next check a few times and watch the plot. After each check, the dashed line falls
+          as fast as the gap could possibly close. The real gap is always above it. Where the arm is
+          far from the pole, one jump covers a lot of time. Near the pole, the checks crowd
+          together.
+        </p>
+        <section class="demo" id="advance-demo" aria-label="One check at a time">
+          <h3>One check at a time</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Scale the speed limit <output for="trust"></output
+                ><input
+                  type="range"
+                  name="trust"
+                  min="0.2"
+                  max="3"
+                  step="0.1"
+                  value="1"
+                  data-digits="1"
+                  data-unit=" ×" /></label
+              ><button type="button" data-next>Next check</button
+              ><button type="button" class="secondary" data-end>Run to the end</button
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm and pole</h4>
+              <canvas
+                role="img"
+                aria-label="The arm at the last check, faint copies at the earlier checks, and a dashed circle around the pole that shows the gap"
+              ></canvas>
+              <p class="hint">
+                The dashed circle shows the gap around the pole. Drag the pole by its white handle,
+                or focus the drawing and use the arrow keys.
+              </p>
+            </div>
+            <div class="wide" data-plot></div>
+            <div class="wide">
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Check</th>
+                    <td data-value="checks"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Gap</th>
+                    <td data-value="gap"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Result</th>
+                    <td data-value="next"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <p>
+          The slider lets you use the wrong speed limit on purpose. Set it to 3 times the correct
+          value. The answer is the same, but it takes many more checks. Now set it to 0.4, and drag
+          the pole into the path of the arm. With some luck you will find a place where the arm hits
+          the pole, and the check reports that the motion is clear. The guarantee is only as good as
+          the speed limit behind it.
+        </p>
+
+        <h2 id="comparison">Even samples against conservative advancement</h2>
+        <p>
+          Here is the same arm, swinging past a thin pole, checked in both ways. The motion takes
+          one second, and Play shows it four times slower. Each mark on the timeline is one check,
+          and a red ring means that the check found a contact.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Find a pole position that the arm really hits, but that all
+          the even samples miss. Then press Play to see how few checks conservative advancement
+          needs to catch it.
+        </p>
+        <section class="demo" id="compare-demo" aria-label="Catch the pole">
+          <h3>Catch the pole</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                >Even samples <output for="count"></output
+                ><input
+                  type="range"
+                  name="count"
+                  min="2"
+                  max="40"
+                  step="1"
+                  value="8"
+                  data-digits="0"
+                  data-unit="" /></label
+              ><label
+                >Radius of the pole <output for="radius"></output
+                ><input
+                  type="range"
+                  name="radius"
+                  min="0.5"
+                  max="5"
+                  step="0.5"
+                  value="2"
+                  data-digits="1"
+                  data-unit=" cm"
+              /></label>
+              <label
+                ><input type="radio" name="show" value="samples" checked /> Show the poses of the
+                even samples</label
+              >
+              <label
+                ><input type="radio" name="show" value="advance" /> Show the poses of conservative
+                advancement</label
+              >
+              <button type="button" data-play>Play</button
+              ><button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Arm and pole</h4>
+              <canvas
+                data-scene
+                role="img"
+                aria-label="An arm swinging past a pole that can be dragged, with faint copies of the arm at the moments that are checked"
+              ></canvas>
+              <p class="hint">
+                Drag the pole by its white handle, or focus the drawing and use the arrow keys.
+              </p>
+            </div>
+            <div class="wide" style="max-width: 36rem">
+              <h4>Timeline</h4>
+              <canvas
+                data-timeline
+                role="img"
+                aria-label="Two rows of marks, one for each check by even samples and by conservative advancement. The time of the real contact is shaded at the end."
+              ></canvas>
+            </div>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+        <p>
+          The shaded band on the timeline shows when the arm was really touching the pole. Even
+          samples only find it if one of them happens to land inside. Conservative advancement stops
+          right at its edge, because it can't jump into it.
+        </p>
+        <p>Try a few more things:</p>
+        <ul>
+          <li>
+            Drag the pole far away from the arm. How many checks does it take to prove that the
+            motion is clear?
+          </li>
+          <li>
+            Let the arm pass very close to the pole without touching. Now it takes many more checks.
+            This is the hard case, because the gap stays small for a while.
+          </li>
+          <li>
+            Increase the number of even samples until they catch your pole. Then move the pole so
+            that the arm only just touches it.
+          </li>
+        </ul>
+        <p>
+          So conservative advancement does not always use fewer checks. What it does is put them
+          where they matter, and it never needs you to guess how many are enough.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a>, a trajectory optimizer for robot
+          arms, checks every motion that it plans in this way before calling it safe:
+        </p>
+        <ul>
+          <li>
+            The
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/clearance.cpp"
+              >clearance check</a
+            >
+            asks for more than "no contact". Each pair of shapes has a floor, the distance that it
+            must keep, and the jump is based on the room above that floor. Every pair also gets its
+            own schedule, so a pair that is far apart is not measured again just because another one
+            is close.
+          </li>
+          <li>
+            When a pair is right at its floor, swoop does not stop. It keeps going in tiny steps,
+            worth at most 2 mm of motion, so that it can also report where the motion gets closest.
+          </li>
+          <li>
+            The
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/model.cpp#L27"
+              >speed bounds</a
+            >
+            are worked out once for each pair of shapes. They walk along the chain of joints and add
+            up the reach, just like we did. A joint that slides instead of turning adds its own
+            speed, without multiplying by a reach.
+          </li>
+          <li>
+            In a real motion, the joints speed up and slow down. swoop uses the highest speed of
+            each joint over the whole motion, so the limit always holds.
+          </li>
+        </ul>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>
+          Checking a motion at evenly spaced moments leaves holes, and a thin obstacle can fall into
+          one. If we know how fast the gap can close, every distance that we measure also tells us
+          how long we can safely look away. That gives us big steps in open space, small ones near
+          contact, and an answer that we can trust.
+        </p>
+        <p>
+          We can now tell whether a motion is safe. The next question is how to find one. For that,
+          it helps to look at the world from the arm's point of view, which is what
+          <a href="configuration-space.html">configuration space</a> is about.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

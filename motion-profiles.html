@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Motion Profiles</title>
+    <meta
+      name="description"
+      content="Learn about trapezoidal and jerk-limited motion profiles by moving a stack of blocks without toppling it."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/motion-profiles.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Motion Profiles</h1>
+
+        <h2 id="introduction">Introduction</h2>
+
+        <p>How do you get from A to B quickly, without asking for the impossible?</p>
+        <p>
+          Suppose a carriage sits at one end of a rail and you want it at the other end. The
+          simplest thing you could do is tell it "be at B now". No motor can do that. The carriage
+          would lag far behind the command, the motor would push as hard as it can, and anything
+          standing on the carriage would be left behind.
+        </p>
+        <p>
+          A better idea is to plan the whole trip first: where the carriage should be at every
+          moment, chosen so that it never has to go faster or push harder than it can. In this
+          tutorial, we will build such a plan from a few simple rules, find the shortest time a move
+          can take, and then see why the fastest plan on paper is not always the best one for the
+          robot.
+        </p>
+
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Motion profile - </strong>A plan that says where something should be at every
+            moment of a move, and so also how fast it should be going
+          </p>
+          <p>
+            <em>Examples: </em> An elevator that starts gently, travels at a steady speed and slows
+            down before your floor is following a motion profile.
+          </p>
+        </aside>
+        <p>
+          A profile is only the plan. Something still has to make the robot follow it, and that is a
+          job for a controller, such as the one in the <a href="pid-control.html">PID control</a>
+          tutorial. A controller has a much easier time when the plan is one that the robot can
+          actually follow.
+        </p>
+
+        <h2 id="four-curves">Position, velocity, acceleration and jerk</h2>
+
+        <p>Four quantities describe a move, and each one says how quickly the last one changes:</p>
+        <ul>
+          <li><strong>Position</strong> is where the carriage is.</li>
+          <li><strong>Velocity</strong> is how quickly the position changes.</li>
+          <li>
+            <strong>Acceleration</strong> is how quickly the velocity changes. In a car, it is what
+            pushes you back into your seat.
+          </li>
+          <li>
+            <strong>Jerk</strong> is how quickly the acceleration changes. It is the difference
+            between a driver who eases onto the brake and one who stamps on it.
+          </li>
+        </ul>
+        <p>
+          On a graph, "how quickly it changes" is the <strong>slope</strong>. Where the position
+          curve is steep, the velocity is high. Where the position curve is flat, the velocity is
+          zero. The same goes for each pair further down. In symbols, with \(x\) for position:
+        </p>
+        <p>\[ v = \frac{dx}{dt} \qquad a = \frac{dv}{dt} \qquad j = \frac{da}{dt} \]</p>
+        <p>
+          Move the time slider below. The dashed line on each plot, called the tangent, has the
+          slope of the curve at that moment. Check that its steepness is the value on the next plot:
+          when the velocity is at its highest, the position curve is at its steepest, and when the
+          velocity is level, the acceleration is zero.
+        </p>
+
+        <section class="demo" id="slopes-demo" aria-label="Four curves of one move">
+          <h3>Four curves of one move</h3>
+          <div class="demo-grid">
+            <form class="wide">
+              <label>
+                Time <output for="time"></output>
+                <input
+                  type="range"
+                  name="time"
+                  min="0"
+                  max="2.62"
+                  step="0.01"
+                  value="0.6"
+                  data-digits="2"
+                  data-unit=" s"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div data-plot="x"></div>
+            <div data-plot="v"></div>
+            <div data-plot="a"></div>
+            <div data-plot="j"></div>
+            <p class="hint wide" data-readout></p>
+          </div>
+        </section>
+
+        <p>
+          It works in the other direction too. The area under the velocity curve is the distance
+          covered, just as an hour at 60 km/h covers 60 km. We will use that in a moment.
+        </p>
+
+        <h2 id="trapezoid">The trapezoidal profile</h2>
+
+        <p>Two limits matter for almost every mechanism:</p>
+        <ul>
+          <li>A <strong>top speed</strong>, because a motor can only spin so fast.</li>
+          <li>
+            A <strong>largest acceleration</strong>, because acceleration takes force, and a motor
+            can only push so hard. The <a href="dc-motors.html">DC motor</a> tutorial shows where
+            both limits come from.
+          </li>
+        </ul>
+        <p>
+          To get there as fast as possible, never do anything by halves. Speed up at the largest
+          acceleration, stay at top speed for as long as you can, and brake at the last possible
+          moment, again at the largest acceleration. Drawn as speed against time, that is a ramp up,
+          a flat top and a ramp down: a trapezoid.
+        </p>
+        <p>
+          What if the move is short? Then it is time to brake before the carriage has reached top
+          speed. The flat top disappears, and the trapezoid becomes a triangle.
+        </p>
+        <p>
+          Try it below. Shorten the distance until the flat top disappears. On the second plot, the
+          vertical line marks your distance on the curve of shortest times, and the curve changes
+          its dash pattern where the shape changes.
+        </p>
+
+        <section class="demo" id="shape-demo" aria-label="Triangle or trapezoid">
+          <h3>Triangle or trapezoid?</h3>
+          <div class="demo-grid">
+            <form class="wide">
+              <label>
+                Distance <output for="distance"></output>
+                <input
+                  type="range"
+                  name="distance"
+                  min="0.1"
+                  max="4"
+                  step="0.05"
+                  value="3"
+                  data-digits="2"
+                  data-unit=" m"
+                />
+              </label>
+              <label>
+                Top speed <output for="topSpeed"></output>
+                <input
+                  type="range"
+                  name="topSpeed"
+                  min="0.8"
+                  max="2"
+                  step="0.1"
+                  value="1.5"
+                  data-unit=" m/s"
+                />
+              </label>
+              <label>
+                Acceleration <output for="acceleration"></output>
+                <input
+                  type="range"
+                  name="acceleration"
+                  min="1"
+                  max="4"
+                  step="0.1"
+                  value="2"
+                  data-unit=" m/s²"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div data-plot="speed"></div>
+            <div data-plot="times"></div>
+            <p class="hint wide" data-readout></p>
+          </div>
+        </section>
+
+        <h2 id="move-time">The shortest move time</h2>
+
+        <p>
+          We can work out the time from the picture. Call the distance \(d\), the top speed
+          \(v_{max}\) and the largest acceleration \(a_{max}\).
+        </p>
+        <p>
+          Gaining \(a_{max}\) of speed every second, it takes \(v_{max} / a_{max}\) seconds to reach
+          top speed. The average speed on the way is half of \(v_{max}\), so speeding up covers
+          \(v_{max}^2 / (2 a_{max})\). Braking takes just as long and covers just as much. Together
+          they use up \(v_{max}^2 / a_{max}\) of the distance, and that is the dividing line between
+          the two shapes.
+        </p>
+        <aside class="callout">
+          <h3>Shortest move time</h3>
+          <p>
+            If the move is longer than \(v_{max}^2 / a_{max}\), the profile is a trapezoid: \[ T =
+            \frac{d}{v_{max}} + \frac{v_{max}}{a_{max}} \]
+          </p>
+          <p>Otherwise it is a triangle: \[ T = 2 \sqrt{\frac{d}{a_{max}}} \]</p>
+        </aside>
+        <p>
+          The first equation reads nicely in words. It is the time the trip would take at top speed
+          the whole way, plus a fixed penalty for having to start and stop. The second says that in
+          a short move the top speed doesn't matter at all. It also says that acceleration is an
+          expensive way to buy time: to halve the time of a short move, you need four times the
+          acceleration.
+        </p>
+        <p>
+          Let's try an example. With \(d = 3\) m, \(v_{max} = 1.5\) m/s and \(a_{max} = 2\) m/s²,
+          starting and stopping use up \(1.5^2 / 2 = 1.125\) m. The move is longer than that, so it
+          is a trapezoid and takes \(3 / 1.5 + 1.5 / 2 = 2.75\) s. These are the starting values of
+          the demo above, so you can check it there.
+        </p>
+
+        <h2 id="jerk">Why jerk matters</h2>
+
+        <p>
+          Look at the acceleration of a trapezoidal profile and you will find something odd. It
+          jumps from zero to its largest value in an instant, and later it jumps back. A jump has an
+          endless slope, so the jerk at those moments is infinite.
+        </p>
+        <p>
+          Real mechanisms are not perfectly stiff. Belts stretch, arms bend, and gears have a little
+          play. Push on them suddenly and they behave like a weight on a spring: they swing past
+          where they will finally settle, and then rock back and forth. For a moment, they feel a
+          good deal more than the acceleration you asked for.
+        </p>
+        <p>
+          The demo below has a stack of blocks on a carriage. We will treat the stack as something
+          that rocks four times a second and calms down slowly. The carriage accelerates to 1.8 m/s²
+          and stays there. Change how long it takes to build up that acceleration, and watch how
+          much the stack feels.
+        </p>
+
+        <section class="demo" id="push-demo" aria-label="A sudden push or a gentle one">
+          <h3>A sudden push or a gentle one</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Time to build up <output for="ramp"></output>
+                <input
+                  type="range"
+                  name="ramp"
+                  min="0"
+                  max="0.5"
+                  step="0.01"
+                  value="0"
+                  data-digits="2"
+                  data-unit=" s"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div>
+              <h4>Seen from the carriage</h4>
+              <canvas
+                role="img"
+                aria-label="A stack of blocks leaning back as the carriage under it accelerates"
+              ></canvas>
+            </div>
+            <div class="wide" data-plot="push"></div>
+          </div>
+        </section>
+
+        <p>
+          With a sudden push, the stack feels almost twice the acceleration of the carriage. Build
+          it up over about a quarter of a second, which is the time this stack takes to rock once,
+          and the extra nearly disappears. The final acceleration is the same in both cases. Only
+          the jerk is different.
+        </p>
+        <p>
+          A profile that also limits jerk is often called an <strong>S-curve</strong>, because the
+          corners of its speed plot are rounded into the shape of an S. Building up to an
+          acceleration \(a\) with a jerk limit \(j_{max}\) takes this long:
+        </p>
+        <p>\[ t_{ease} = \frac{a}{j_{max}} \]</p>
+        <p>
+          Easing in and out costs a little time. With the same speed and acceleration limits, an
+          S-curve that reaches both of them takes \(t_{ease}\) longer than the trapezoid. What you
+          get in return is a mechanism that feels only what you planned, so you may be able to raise
+          the acceleration and come out ahead. That is exactly what you will need to do next.
+        </p>
+
+        <h2 id="carriage">Move the stack</h2>
+
+        <p>First, we need to say exactly when the stack falls.</p>
+        <p>
+          While the carriage accelerates, the stack wants to stay where it is, which has the same
+          effect as a sideways push at its centre of mass. That push tries to tip the stack over its
+          back edge, and its weight tries to keep it down. A tall stack gives the push more
+          leverage, and a wide stack gives the weight more. The two balance when the acceleration
+          felt by the stack is:
+        </p>
+        <p>\[ a_{tip} = g \, \frac{w}{h} \]</p>
+        <p>
+          where \(w\) is the width of the stack, \(h\) is its height, and \(g = 9.81\) m/s² is
+          gravity. Ours is 0.18 m wide and 0.6 m tall, so it falls as soon as it feels more than
+          2.94 m/s² in either direction. Remember that this is what the <em>stack</em> feels, with
+          the rocking included, and not what the carriage does. Real blocks can also slide and
+          separate, which this simple model leaves out.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Move the stack at least 2 m in under 2.15 seconds without it
+          falling. It has to stay up for one second after the carriage stops, too.
+        </p>
+
+        <section class="demo" id="carriage-demo" aria-label="Carriage demo">
+          <h3>Carriage demo</h3>
+          <div class="demo-grid">
+            <div class="wide">
+              <canvas
+                role="img"
+                aria-label="A carriage carrying a stack of blocks along a rail from A to B"
+              ></canvas>
+            </div>
+            <form class="wide">
+              <label>
+                Distance <output for="distance"></output>
+                <input
+                  type="range"
+                  name="distance"
+                  min="0.2"
+                  max="2.5"
+                  step="0.1"
+                  value="2"
+                  data-unit=" m"
+                />
+              </label>
+              <label>
+                Top speed <output for="topSpeed"></output>
+                <input
+                  type="range"
+                  name="topSpeed"
+                  min="0.5"
+                  max="4"
+                  step="0.1"
+                  value="1.2"
+                  data-unit=" m/s"
+                />
+              </label>
+              <label>
+                Acceleration <output for="acceleration"></output>
+                <input
+                  type="range"
+                  name="acceleration"
+                  min="0.5"
+                  max="6"
+                  step="0.1"
+                  value="1.2"
+                  data-unit=" m/s²"
+                />
+              </label>
+              <label><input type="checkbox" name="smooth" /> Limit the jerk</label>
+              <label>
+                Jerk limit <output for="jerk"></output>
+                <input
+                  type="range"
+                  name="jerk"
+                  min="2"
+                  max="40"
+                  step="1"
+                  value="30"
+                  data-digits="0"
+                  data-unit=" m/s³"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <p class="goal wide" role="status"></p>
+            <div data-plot="x"></div>
+            <div data-plot="v"></div>
+            <div class="wide" data-plot="a"></div>
+          </div>
+        </section>
+
+        <p>If you are stuck, here is a way to think about it:</p>
+        <aside class="callout">
+          <h3>Tuning the carriage</h3>
+          <ol>
+            <li>
+              Leave the jerk limit off and raise the acceleration until the stack falls. Notice how
+              far the dashed curve swings past the solid one.
+            </li>
+            <li>
+              Raise the top speed. Above a certain speed nothing changes any more, because the
+              profile has become a triangle.
+            </li>
+            <li>
+              Turn on the jerk limit. Choose it so that \(a / j_{max}\) is close to one rock of the
+              stack, 0.25 s.
+            </li>
+            <li>
+              Now raise the acceleration again. The stack should cope with much more than before,
+              nearly up to its tipping point.
+            </li>
+          </ol>
+        </aside>
+        <p>
+          No trapezoidal profile in this demo can reach the goal. Those gentle enough to keep the
+          stack standing need about 2.3 s. The jerk limit takes some time away at every corner, and
+          gives back more by letting you accelerate harder in between.
+        </p>
+
+        <h2 id="several-joints">Moving several joints together</h2>
+
+        <p>
+          A robot arm has several joints, and each has its own distance to go and its own limits. If
+          every joint moves as fast as it can, they finish at different times. The quick ones rush
+          to their places and then wait. That gains nothing, since the arm has only arrived when the
+          last joint has.
+        </p>
+        <p>
+          So the slowest joint sets the time, and the others can take it easy. If a joint could
+          finish in \(T_i\) but the move takes \(T\), play its profile more slowly, by the factor
+          \(T_i / T\). Its speed shrinks by that factor, and its acceleration by the factor squared.
+          The move takes just as long as before, and most of the joints work less hard.
+        </p>
+
+        <section class="demo" id="joints-demo" aria-label="Matching two joints">
+          <h3>Matching two joints</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Shoulder turns by <output for="shoulder"></output>
+                <input
+                  type="range"
+                  name="shoulder"
+                  min="10"
+                  max="130"
+                  step="5"
+                  value="120"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Elbow turns by <output for="elbow"></output>
+                <input
+                  type="range"
+                  name="elbow"
+                  min="10"
+                  max="130"
+                  step="5"
+                  value="70"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label><input type="checkbox" name="match" /> Match the slowest joint</label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                role="img"
+                aria-label="A two-joint arm, with a dashed line showing the path of its tip"
+              ></canvas>
+            </div>
+            <div class="wide" data-plot="joints"></div>
+          </div>
+        </section>
+
+        <p>
+          Notice how the dashed path of the tip changes when you match the joints. Without matching,
+          the elbow stops while the shoulder is still turning, and from there the tip just swings
+          round in a circle. With matching, both joints work together until the end. The tip still
+          doesn't travel in a straight line: see
+          <a href="forward-kinematics.html">forward kinematics</a> for how joint angles turn into a
+          tip position.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> plans motions for robot arms. It
+          improves a rough first guess step by step, and one thing it has to guess is how long the
+          motion will take. That is the job of
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/seeds.cpp#L8"
+            ><code>moveTime</code></a
+          >. For every joint it uses the two equations from this page, trapezoid or triangle, and it
+          keeps the longest time. It also makes sure that there is enough time to brake if a joint
+          is already moving at the start.
+        </p>
+        <p>
+          The guess ignores jerk, obstacles and motors, so it is usually too optimistic. That is
+          fine for a starting point. The planner then changes the time and the path together until
+          every limit holds, including the jerk limit of each joint if you set one.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+
+        <p>In this tutorial, you learned how to plan a move:</p>
+        <ul>
+          <li>Velocity, acceleration and jerk are each the slope of the one before</li>
+          <li>
+            The fastest move under speed and acceleration limits is a trapezoid, or a triangle if it
+            is short
+          </li>
+          <li>Limiting jerk keeps a springy mechanism from feeling more than you planned</li>
+          <li>
+            With several joints, the slowest sets the time and the others can slow down to match
+          </li>
+        </ul>
+        <p>
+          A profile like this handles one straight move from rest to rest. To curve around an
+          obstacle without stopping, we need a more flexible way to describe a motion. That is what
+          <a href="b-splines.html">B-splines</a> are for.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

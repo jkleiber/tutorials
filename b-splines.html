@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>B-Splines</title>
+    <meta
+      name="description"
+      content="Learn how a few control points describe a smooth robot motion, by steering a robot through two gates."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/b-splines.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>B-Splines</h1>
+
+        <h2 id="introduction">Introduction</h2>
+        <p>How do you describe a smooth motion with just a few numbers?</p>
+        <p>
+          The <a href="motion-profiles.html">motion profiles tutorial</a> moved a carriage from one
+          place to another along a straight rail. A robot often needs something less tidy: swing
+          around a post, slip through a gap, and slow down near the end. We could store where the
+          robot should be at every millisecond, but that is thousands of numbers, and nothing stops
+          two of them from asking for an impossible jump.
+        </p>
+        <p>
+          We could also list a few places to visit and join them with straight lines. That needs
+          very few numbers, but at every corner the direction of travel changes in an instant.
+          Either the robot stops at each corner, or its motors are asked for an infinite
+          acceleration.
+        </p>
+        <p>
+          In this tutorial, we will use a B-spline, which gives us both things we want: a handful of
+          numbers, and a motion that is always smooth. First we will see how its points shape the
+          curve. Then we will read off velocity and acceleration, start from a robot that is already
+          moving, and finally fit a motion through two gates without breaking a speed limit.
+        </p>
+
+        <h2 id="control-points">Control points pull on the curve</h2>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Control point - </strong>A point you place to shape a curve. The curve is pulled
+            towards it, but normally does not pass through it.
+          </p>
+          <p>
+            <strong>B-spline - </strong>A smooth curve made of short pieces joined end to end, where
+            each piece is a blend of a few neighbouring control points.
+          </p>
+        </aside>
+        <p>
+          Think of each control point as a magnet, and the curve as a springy strip of metal lying
+          between them. Moving a magnet bends the strip towards it, but the neighbouring magnets
+          pull too, so the strip settles somewhere in between.
+        </p>
+        <p>
+          Try it below. Drag any point and watch the blue curve follow without ever getting a
+          corner. The orange dot shows where the point you moved last pulls hardest. How close does
+          the curve get to it?
+        </p>
+
+        <section class="demo" id="pull-demo" aria-label="Pull on a curve">
+          <h3>Pull on a curve</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label
+                ><input type="checkbox" name="polygon" checked /> Join the points with straight
+                lines</label
+              >
+              <label>
+                Copies of the last point you moved <output for="copies"></output>
+                <input
+                  type="range"
+                  name="copies"
+                  min="1"
+                  max="3"
+                  step="1"
+                  value="1"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Curve</h4>
+              <canvas
+                role="img"
+                aria-label="Seven numbered control points and the smooth curve they shape"
+              ></canvas>
+              <p class="hint">
+                Drag the circles, or focus the drawing and use the arrow keys. N selects the next
+                circle.
+              </p>
+            </div>
+            <p class="wide" data-readout role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          The green lines show the rule. Find the middle of the two neighbours, then look at the
+          line from there to the point. The curve crosses that line one third of the way back from
+          the point, every time.
+        </p>
+        <p>
+          Did you notice that the curve starts near point 2 and not at point 1? The first and last
+          points only have a say in how the ends of the curve bend. If you do want the curve to go
+          exactly through a point, stack three copies of it in the same place with the slider. All
+          the magnets that matter there now pull to one spot. The curve can then have a corner on
+          the drawing, but the motion is still smooth, because the robot slows to a stop at the
+          stacked points. We will use this trick later to begin and end at rest.
+        </p>
+
+        <h2 id="four-points">Four points at a time</h2>
+        <p>
+          How are the pulls combined? This kind of spline is called <strong>cubic</strong>, and each
+          of its pieces is a weighted average of exactly four control points in a row. The weights
+          change smoothly as you move along the piece. When you cross into the next piece, the
+          oldest of the four drops out and a new one joins. By then the weight of the old one has
+          faded to zero, and the new one starts from zero, so nothing jumps.
+        </p>
+        <p>
+          Press Play to move a marker along the curve. The circles around the points show how hard
+          each one is pulling. The shaded area is the <strong>hull</strong> of the four active
+          points: the shape you would get by stretching a rubber band around them.
+        </p>
+
+        <section class="demo" id="four-demo" aria-label="The four active points">
+          <h3>The four active points</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Curve</h4>
+              <canvas
+                role="img"
+                aria-label="A curve with a moving marker. The four control points that shape the current piece are highlighted with their weights and hull"
+              ></canvas>
+              <p class="hint">
+                Drag the circles, or focus the drawing and use the arrow keys. N selects the next
+                circle.
+              </p>
+            </div>
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Position along the curve (pieces) <output for="progress"></output>
+                <input
+                  type="range"
+                  name="progress"
+                  min="0"
+                  max="5"
+                  step="0.01"
+                  value="0.5"
+                  data-digits="2"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div class="wide" data-plot="weights"></div>
+          </div>
+        </section>
+
+        <p>
+          Let's name the four active points \(P_0, P_1, P_2, P_3\), and let \(u\) go from 0 at the
+          start of the piece to 1 at its end. The position is \[ x(u) = \tfrac{1}{6} \left[ w_0 P_0
+          + w_1 P_1 + w_2 P_2 + w_3 P_3 \right] \] with the weights \[ \begin{aligned} w_0 &amp;=
+          (1-u)^3 \\ w_1 &amp;= 3u^3 - 6u^2 + 4 \\ w_2 &amp;= -3u^3 + 3u^2 + 3u + 1 \\ w_3 &amp;=
+          u^3 \end{aligned} \]
+        </p>
+        <p>
+          You don't need to remember these. Two facts about them matter: they are never negative,
+          and after dividing by 6 they always add up to 1. That is what makes \(x(u)\) an average,
+          and an average can't be outside the things it averages. So
+          <strong>the curve never leaves the hull of its four active points</strong>. Keep that in
+          mind, because it becomes very useful at the end.
+        </p>
+        <p>
+          At the start of a piece, \(u = 0\), the weights are \(\tfrac16, \tfrac46, \tfrac16, 0\).
+          That is the "one third of the way back" rule from the first demo, written as numbers.
+        </p>
+
+        <h3>Edits stay local</h3>
+        <p>
+          Four points per piece also means that each point can only affect four pieces. Move a point
+          and the rest of the motion does not change at all. This isn't true for every kind of
+          curve. Below, drag one point, then switch to a single polynomial curve steered by all of
+          the points at once and compare.
+        </p>
+
+        <section class="demo" id="local-demo" aria-label="How far does an edit reach?">
+          <h3>How far does an edit reach?</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Curve
+                <select name="type">
+                  <option value="spline">B-spline</option>
+                  <option value="bezier">Polynomial</option>
+                </select>
+              </label>
+              <p data-readout role="status"></p>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Curve</h4>
+              <canvas
+                role="img"
+                aria-label="A curve in six pieces, with the pieces that an edit has changed drawn thick and orange"
+              ></canvas>
+              <p class="hint">
+                Drag the circles, or focus the drawing and use the arrow keys. The dotted line is
+                the original curve.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          Local edits are good for people, who can fix one part of a motion without spoiling
+          another. They are even better for computers. When a planner asks "what happens if I nudge
+          this point?", it only has to look at four pieces, however long the motion is.
+        </p>
+
+        <h2 id="velocity-and-acceleration">Velocity and acceleration</h2>
+        <p>
+          So far we have only looked at shape. To get a motion, we also say how long each piece
+          takes. Let's call that time \(T\). Every piece takes equally long, so a spline with \(n\)
+          control points has \(n - 3\) pieces and lasts \((n - 3)\,T\) seconds.
+        </p>
+        <p>
+          Now, how fast is the robot moving? Look at two neighbouring control points. If they are
+          far apart, the curve has a lot of ground to cover in the same time, so it must be fast. If
+          they are in the same place, the curve has nowhere to go. The difference between
+          neighbours, divided by \(T\), is a velocity: \[ V_i = \frac{P_{i+1} - P_i}{T} \]
+        </p>
+        <p>
+          We will call these the velocity <strong>control values</strong>, because they shape the
+          velocity in the same way that control points shape the position. The velocity of the
+          motion is itself a smooth curve that is pulled towards the \(V_i\), three at a time. Do
+          the same thing again, and the differences of the velocity control values give the
+          acceleration: \[ A_i = \frac{V_{i+1} - V_i}{T} = \frac{P_{i+2} - 2P_{i+1} + P_i}{T^2} \]
+          The acceleration simply goes in straight lines from one \(A_i\) to the next.
+        </p>
+        <p>
+          The demo shows the height of an elevator over time, with one second per piece. Drag the
+          points up and down, and compare the plots. What do you have to do to make the velocity
+          zero? How about a constant velocity?
+        </p>
+
+        <section class="demo" id="difference-demo" aria-label="Slopes from differences">
+          <h3>Slopes from differences</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Time <output for="time"></output>
+                <input
+                  type="range"
+                  name="time"
+                  min="0"
+                  max="5"
+                  step="0.1"
+                  value="2"
+                  data-unit=" s"
+                />
+              </label>
+              <p data-readout role="status"></p>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Height (one square is 1 m)</h4>
+              <canvas
+                role="img"
+                aria-label="Height of an elevator against time, with eight control points that move up and down"
+              ></canvas>
+              <p class="hint">
+                Drag the circles up and down, or focus the drawing and use the up and down arrow
+                keys. N selects the next circle.
+              </p>
+            </div>
+            <div data-plot="velocity"></div>
+            <div data-plot="acceleration"></div>
+          </div>
+        </section>
+
+        <p>
+          Points at equal heights give zero velocity, and points along a straight slope give a
+          constant one. Also notice that the velocity curve has no corners, and that the
+          acceleration has corners but no jumps. That is the smoothness we wanted, and it holds
+          wherever you drag the points. We get it for free.
+        </p>
+        <p>
+          Between two corners of the acceleration, its slope is constant. That slope is the jerk,
+          and it comes from differences too: \((A_{i+1} - A_i) / T\).
+        </p>
+
+        <h3>Changing the duration</h3>
+        <p>
+          The path only depends on the control points, so changing \(T\) replays the same path
+          faster or slower. The formulas above tell us exactly what that costs. Velocity is divided
+          by \(T\) once and acceleration is divided by it twice. If you take twice as long, the
+          velocity halves and the acceleration drops to a quarter. If you do it in half the time,
+          the velocity doubles, and the motors need to supply four times the acceleration.
+        </p>
+
+        <h2 id="starting-in-motion">Starting in motion</h2>
+        <p>
+          A robot is not always standing still when we plan. It may be halfway through one motion
+          when it gets a new goal. The new curve must start at the robot's current position, with
+          its current velocity and acceleration, or the motors will jerk when we switch over.
+        </p>
+        <p>
+          At the very start of the curve only three points have any weight, since the fourth starts
+          at zero. We have three things to match and three points to place, so there is exactly one
+          answer. If the robot is at \(x\), with velocity \(v\) and acceleration \(a\), then: \[
+          \begin{aligned} P_0 &amp;= x - Tv + \tfrac{1}{3}T^2 a \\ P_1 &amp;= x - \tfrac{1}{6}T^2 a
+          \\ P_2 &amp;= x + Tv + \tfrac{1}{3}T^2 a \end{aligned} \]
+        </p>
+        <p>
+          For a robot at rest, \(v\) and \(a\) are zero and all three points land on \(x\). That is
+          the stack of three from the first demo. For a moving robot, the points spread out along
+          the direction it is going. The end of the motion works the same way, using the last three
+          points.
+        </p>
+        <p>
+          Below, the thin black arrow is how the robot is moving now, and the thick orange arrow is
+          how the curve starts. Change the robot's motion and the first three points place
+          themselves. Then untick the box and change the duration.
+        </p>
+
+        <section class="demo" id="start-demo" aria-label="Match a moving start">
+          <h3>Match a moving start</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Robot at the start</h4>
+              <label>
+                Speed <output for="speed"></output>
+                <input
+                  type="range"
+                  name="speed"
+                  min="0"
+                  max="2.5"
+                  step="0.1"
+                  value="1.5"
+                  data-unit=" m/s"
+                />
+              </label>
+              <label>
+                Direction <output for="direction"></output>
+                <input
+                  type="range"
+                  name="direction"
+                  min="-180"
+                  max="180"
+                  step="5"
+                  value="60"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Upward acceleration <output for="push"></output>
+                <input
+                  type="range"
+                  name="push"
+                  min="-3"
+                  max="3"
+                  step="0.1"
+                  value="0"
+                  data-unit=" m/s²"
+                />
+              </label>
+              <label>
+                Duration <output for="duration"></output>
+                <input
+                  type="range"
+                  name="duration"
+                  min="2"
+                  max="6"
+                  step="0.1"
+                  value="4"
+                  data-unit=" s"
+                />
+              </label>
+              <label
+                ><input type="checkbox" name="follow" checked /> Place points 1 to 3 from the
+                robot's motion</label
+              >
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Curve</h4>
+              <canvas
+                role="img"
+                aria-label="A curve that starts at a moving robot, with its first three control points placed automatically"
+              ></canvas>
+              <p class="hint">
+                Drag the white circles, or focus the drawing and use the arrow keys. The grey points
+                are placed for you.
+              </p>
+            </div>
+            <p class="wide" data-readout role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          With the box unticked, the curve only fits the robot at one duration. This is easy to
+          forget: when the start or end is moving, \(T\) appears in the formulas, so those points
+          have to be placed again whenever the duration changes.
+        </p>
+
+        <h2 id="limits">From limits on a curve to limits on points</h2>
+        <p>
+          Every motor has a top speed, so we want to be sure that the velocity stays below it for
+          the whole motion. The motion has infinitely many moments in time. Do we have to check them
+          all?
+        </p>
+        <p>
+          We don't, thanks to the hull. The velocity is an average of its control values, just like
+          the position is an average of its control points. If every control value is inside the
+          limit, no average of them can be outside. Checking a few numbers proves that the whole
+          curve is safe: \[ |V_i| \le v_{max} \text{ for every } i \quad \Rightarrow \quad |v(t)|
+          \le v_{max} \text{ at all times} \]
+        </p>
+        <p>
+          The same is true for acceleration. It only works in one direction, though. A control value
+          may poke out of the limit while the curve itself stays inside, because the curve doesn't
+          usually reach its control values. So this check is a little cautious: it can turn down a
+          motion that would have been fine, but it never lets a bad one through.
+        </p>
+        <p>
+          Now put it all together. The robot starts and ends at rest, with three stacked points at
+          each end, and you control the five points in between. There is a wall with a gate at two
+          places along the way. The robot has one motor for each direction, and each has a limit of
+          1.5 m/s. A dashed line between two points gets a wide red band when that step is too long
+          for the time it has, which means its velocity control value is over the limit along x or
+          y.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Fit the curve through both gates, with every velocity
+          control value inside the \(\pm 1.5\) m/s band, in 11 seconds or less.
+        </p>
+
+        <section class="demo" id="gate-demo" aria-label="Two gates">
+          <h3>Two gates</h3>
+          <div class="demo-grid">
+            <div class="wide">
+              <h4>Path</h4>
+              <canvas
+                role="img"
+                aria-label="Path of a robot from a start to an end, past two walls that each have one opening"
+              ></canvas>
+              <p class="hint">
+                Drag the white circles, or focus the drawing and use the arrow keys. N selects the
+                next circle. Blue rings mark the four active points.
+              </p>
+            </div>
+            <form class="wide">
+              <label>
+                Duration <output for="duration"></output>
+                <input
+                  type="range"
+                  name="duration"
+                  min="4"
+                  max="16"
+                  step="0.1"
+                  value="6"
+                  data-unit=" s"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <p class="goal wide" role="status"></p>
+            <div data-plot="velocity-x"></div>
+            <div data-plot="velocity-y"></div>
+            <div data-plot="acceleration-x"></div>
+            <div data-plot="acceleration-y"></div>
+          </div>
+        </section>
+
+        <p>If you are stuck, here is a way to go about it:</p>
+        <aside class="callout">
+          <h3>Gate method</h3>
+          <ol>
+            <li>
+              Forget about speed. Set the duration to 16 seconds and get through the gates first.
+              Remember that the curve cuts inside its points, so place them beyond where you want
+              the curve to go.
+            </li>
+            <li>
+              Shorten the duration until some of the steps get a red band. Those are the longest
+              ones.
+            </li>
+            <li>
+              Move points to share the distance out evenly. A long step next to a short one wastes
+              time.
+            </li>
+            <li>Repeat until you are under 11 seconds.</li>
+          </ol>
+        </aside>
+        <p>
+          Watch the plots while you drag the duration slider. The shape of each plot stays the same,
+          but the velocity and acceleration grow as the time gets shorter, and the acceleration
+          grows faster.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> is a planner for robot arms, and it
+          stores every motion as a B-spline like the ones on this page. Instead of x and y, each
+          control point holds one number per joint. By default a motion has 32 pieces, so 35 control
+          points.
+        </p>
+        <ul>
+          <li>
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/trajectory.cpp#L7"
+              >Trajectory::sample</a
+            >
+            finds the active piece and blends its four points into a position, velocity and
+            acceleration, using the weights above.
+          </li>
+          <li>
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/include/swoop/internal/problem.hpp"
+              >Boundary</a
+            >
+            places the first and last three points. The start can have any velocity and
+            acceleration, and the end can have a velocity. It also works out how these points move
+            when the duration changes.
+          </li>
+        </ul>
+        <p>
+          The points in between are what the planner is free to choose. It does what you just did by
+          hand: it moves points and shortens the duration while keeping the velocity, acceleration
+          and jerk control values inside their limits.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>In this tutorial, you learned how a B-spline turns a few points into a smooth motion:</p>
+        <ul>
+          <li>Control points pull on the curve, and each piece depends on only four of them</li>
+          <li>
+            Differences of neighbouring points give velocity, and differences of those give
+            acceleration
+          </li>
+          <li>Taking longer lowers the velocity, and lowers the acceleration even more</li>
+          <li>The first three points set the position, velocity and acceleration at the start</li>
+          <li>If the control values are within a limit, so is the whole curve</li>
+        </ul>
+        <p>
+          Dragging five points around two gates is fun, but an arm with six joints and 29 free
+          points would be tedious. In
+          <a href="trajectory-optimization.html">trajectory optimization</a>, a computer will do the
+          dragging for us. Before that, we need to know what it should avoid, starting with
+          <a href="collision-shapes.html">collision shapes</a>.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

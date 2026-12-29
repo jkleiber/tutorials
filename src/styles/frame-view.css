@@ -49,3 +49,14 @@
   font-size: 0.875rem;
   line-height: 1.5;
 }
+
+/* A wide table scrolls on its own on a narrow phone. */
+.demo-grid > .wide:has(table) {
+  overflow-x: auto;
+}
+
+@media (max-width: 480px) {
+  .demo-grid > .wide :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+}

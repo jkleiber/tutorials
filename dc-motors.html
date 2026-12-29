@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DC Motor Model and Gearing</title>
+    <meta
+      name="description"
+      content="Learn how DC motors turn voltage and current into speed and torque, and how to pick a gear ratio."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/dc-motors.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>DC Motor Model and Gearing</h1>
+
+        <h2 id="introduction">Introduction</h2>
+
+        <p>Can this motor actually do that, and will it brown out the robot?</p>
+        <p>
+          In the <a href="inverse-dynamics.html">inverse dynamics</a> tutorial, we worked out how
+          much torque each joint of a robot needs. Now we look at the other side of the bargain:
+          what a motor can give. A motor doesn't have one torque limit. What it can do depends on
+          how fast it is already turning, on how it is geared, and on what the battery can stand.
+        </p>
+        <p>
+          Two short rules describe nearly all of it. We will meet them first, then see what a
+          gearbox changes, and finally pick a gear ratio for an elevator.
+        </p>
+
+        <h2 id="current-and-speed">Current makes torque, speed makes voltage</h2>
+
+        <p>
+          Inside a motor, current flows through coils of wire that sit in the field of some magnets.
+          The magnets push on the wires, and the shaft turns. More current gives more push. Double
+          the current and you get double the torque, no matter how fast the motor is spinning:
+        </p>
+        <p>\[ \tau = k_T \, I \]</p>
+        <p>The number \(k_T\) is the <strong>torque constant</strong>, in newton metres per amp.</p>
+        <p>
+          The second rule is the first one in reverse. Move a wire past a magnet and a voltage
+          appears in it, which is how a generator works. A spinning motor is also a generator, and
+          the voltage it makes pushes back against the battery. The faster it spins, the harder it
+          pushes back.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Back-EMF - </strong>The voltage that a motor generates by turning. It acts
+            against the voltage that drives the motor, and it is proportional to speed: \[ V_{emf} =
+            \frac{\omega}{k_V} \]
+          </p>
+          <p>
+            Here \(\omega\) is the speed in radians per second, and \(k_V\) is the
+            <strong>velocity constant</strong>, which says how much speed you get for each volt. EMF
+            is short for electromotive force, an old name for voltage.
+          </p>
+        </aside>
+
+        <h2 id="voltage">Where the voltage goes</h2>
+
+        <p>
+          Put the two together. The voltage you apply has two jobs. Part of it cancels the back-EMF,
+          and whatever is left drives current through the resistance \(R\) of the wires:
+        </p>
+        <p>\[ V = I R + \frac{\omega}{k_V} \]</p>
+        <p>
+          This one equation explains how a motor behaves. When it starts, it isn't turning, so there
+          is no back-EMF and a huge current flows. As it speeds up, the back-EMF grows and leaves
+          less voltage for current. Less current means less torque. In the end the motor settles at
+          the speed where the torque is just enough for its load.
+        </p>
+        <p>
+          Try it below. The bar shows how the voltage is shared out. Add some load and watch the
+          motor slow down until enough voltage is free to drive the extra current.
+        </p>
+
+        <section class="demo" id="volts-demo" aria-label="Sharing out the voltage">
+          <h3>Sharing out the voltage</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Voltage <output for="voltage"></output>
+                <input
+                  type="range"
+                  name="voltage"
+                  min="0"
+                  max="12"
+                  step="0.1"
+                  value="8"
+                  data-unit=" V"
+                />
+              </label>
+              <label>
+                Load <output for="load"></output>
+                <input
+                  type="range"
+                  name="load"
+                  min="0"
+                  max="5"
+                  step="0.1"
+                  value="1"
+                  data-unit=" N·m"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div>
+              <h4>Motor, in slow motion</h4>
+              <canvas
+                role="img"
+                aria-label="A spinning rotor above a bar that splits the voltage between current and speed"
+              ></canvas>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          Heavy loads are hard on a motor for this reason. A motor that can't turn is
+          <strong>stalled</strong>. All of the voltage drives current, and all of the power becomes
+          heat. Motors that stay stalled at full voltage burn out.
+        </p>
+
+        <h2 id="torque-speed-curve">The torque-speed curve</h2>
+
+        <p>
+          How much torque can a motor give at a certain speed? Solve the voltage equation for the
+          current, and multiply by \(k_T\):
+        </p>
+        <p>\[ \tau = k_T \, \frac{V - \omega / k_V}{R} \]</p>
+        <p>
+          Plotted against speed, that is a straight line going down. At one end is the
+          <strong>stall torque</strong>, the most the motor can give, at zero speed. At the other is
+          the <strong>free speed</strong>, the fastest it can turn, with no torque left over. You
+          can have a lot of torque or a lot of speed, but not both. Lower the voltage, and the whole
+          line moves towards zero without changing its slope.
+        </p>
+
+        <section class="demo" id="curve-demo" aria-label="Torque and power against speed">
+          <h3>Torque and power against speed</h3>
+          <div class="demo-grid">
+            <form class="wide">
+              <label>
+                Voltage <output for="voltage"></output>
+                <input
+                  type="range"
+                  name="voltage"
+                  min="1"
+                  max="12"
+                  step="0.1"
+                  value="9"
+                  data-unit=" V"
+                />
+              </label>
+              <label>
+                Speed <output for="speed"></output>
+                <input
+                  type="range"
+                  name="speed"
+                  min="0"
+                  max="6000"
+                  step="50"
+                  value="1000"
+                  data-digits="0"
+                  data-unit=" rpm"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div data-plot="torque"></div>
+            <div data-plot="power"></div>
+            <p class="hint wide" data-readout></p>
+          </div>
+        </section>
+
+        <p>
+          Power is torque times speed, so it is zero at both ends of the line and highest in the
+          middle, at half the free speed. That doesn't make it a good place to work. At half speed,
+          half of the power turns into heat. Motors are happiest well to the right of the peak,
+          turning fast with a light load. The way to get them there is a gearbox.
+        </p>
+        <aside class="callout">
+          <h3>Reading a datasheet</h3>
+          <p>
+            Datasheets rarely list \(k_T\), \(k_V\) and \(R\). They give the stall torque
+            \(\tau_{stall}\), the stall current \(I_{stall}\), the free speed \(\omega_{free}\) and
+            the free current \(I_{free}\), all at some voltage \(V\). The equations above turn them
+            into what we need: \[ k_T = \frac{\tau_{stall}}{I_{stall}} \qquad R =
+            \frac{V}{I_{stall}} \qquad k_V = \frac{\omega_{free}}{V - I_{free} R} \]
+          </p>
+          <p>
+            The motors on this page are common in student robotics competitions. Their datasheet
+            values are the ones in the
+            <a
+              href="https://github.com/wpilibsuite/allwpilib/blob/v2025.3.2/wpimath/src/main/java/edu/wpi/first/math/system/plant/DCMotor.java"
+              >WPILib library</a
+            >. The small demos use the Kraken X60, with a stall torque of 7.09 N·m, a stall current
+            of 366 A and a free speed of 6000 rpm at 12 V.
+          </p>
+        </aside>
+
+        <h2 id="gearing">What gearing trades</h2>
+
+        <p>
+          Electric motors turn fast and don't have much torque. Robot joints turn slowly and need a
+          lot. A gearbox swaps one for the other. With a gear ratio of \(G\), the motor turns \(G\)
+          times for each turn of the output. The output is \(G\) times slower and has \(G\) times
+          the torque, minus a little that is lost to friction:
+        </p>
+        <p>
+          \[ \omega_{out} = \frac{\omega_{motor}}{G} \qquad \tau_{out} = \eta \, G \, \tau_{motor}
+          \]
+        </p>
+        <p>
+          The number \(\eta\) is the <strong>efficiency</strong>, such as 0.9 for a gearbox that
+          passes on 90% of the power. Notice that a gearbox can't add any power. What you gain in
+          torque, you lose in speed.
+        </p>
+        <p>
+          So is more gearing always better, as long as the joint is fast enough? No, because the
+          motor has to move itself too. Its rotor is a lump of metal with a moment of inertia \(J\).
+          Say you want the output to speed up. Through the gearbox, the rotor has to speed up \(G\)
+          times as much. The torque for that also reaches the output \(G\) times as strong. So the
+          output feels the rotor's inertia not \(G\) times, but \(G\) times \(G\):
+        </p>
+        <p>\[ J_{felt} = J \, G^2 \]</p>
+        <p>
+          Below, a motor pulls a cart along level ground with a cable, wound on a drum of 22 mm
+          radius. On a cart, the rotor feels like extra mass. The current is held at up to 60 A. We
+          take a rotor inertia of \(6 \times 10^{-5}\) kg·m², a representative value for a motor of
+          this size.
+        </p>
+
+        <section class="demo" id="gear-demo" aria-label="Too little gearing and too much">
+          <h3>Too little gearing, and too much</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Gear ratio <output for="ratio"></output>
+                <input
+                  type="range"
+                  name="ratio"
+                  min="1"
+                  max="25"
+                  step="0.5"
+                  value="3"
+                  data-unit=" : 1"
+                />
+              </label>
+              <label>
+                Mass of the cart <output for="load"></output>
+                <input
+                  type="range"
+                  name="load"
+                  min="2"
+                  max="30"
+                  step="1"
+                  value="14"
+                  data-digits="0"
+                  data-unit=" kg"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div data-plot="force"></div>
+            <div data-plot="mass"></div>
+            <div data-plot="acceleration"></div>
+          </div>
+        </section>
+
+        <p>
+          The first plot shows the trade: with a higher ratio, the cart is pulled harder but runs
+          out of speed sooner. The last plot shows the catch. At first, more gearing makes the cart
+          speed up faster. Then the rotor takes over, and more gearing makes it slower. The best
+          ratio for getting going is the one where the rotor feels exactly as heavy as the cart,
+          which you can see by comparing the two lower plots.
+        </p>
+
+        <h2 id="stator-and-supply">Stator current and supply current</h2>
+
+        <p>There are two currents to keep an eye on, and they are easy to mix up.</p>
+        <ul>
+          <li>
+            <strong>Stator current</strong> is the current in the coils of the motor. It makes the
+            torque, and it makes the heat. This is the \(I\) in all of the equations so far.
+          </li>
+          <li>
+            <strong>Supply current</strong> is what the motor controller draws from the battery.
+          </li>
+        </ul>
+        <p>
+          Why aren't they the same? The controller sits in between and lowers the battery voltage to
+          whatever the motor needs, by switching it on and off very quickly. Power is voltage times
+          current, and the power going in must match the power coming out. So at a low motor
+          voltage, a small current from a 12 V battery becomes a large current in the motor:
+        </p>
+        <p>\[ I_{supply} = \frac{V \, I_{stator}}{V_{battery}} \]</p>
+        <p>
+          In the next demo, the controller holds the stator current steady while the motor speeds
+          up. Move the speed slider to follow it.
+        </p>
+
+        <section class="demo" id="currents-demo" aria-label="Two currents">
+          <h3>Two currents</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Stator current <output for="stator"></output>
+                <input
+                  type="range"
+                  name="stator"
+                  min="10"
+                  max="120"
+                  step="5"
+                  value="80"
+                  data-digits="0"
+                  data-unit=" A"
+                />
+              </label>
+              <label>
+                Speed <output for="speed"></output>
+                <input
+                  type="range"
+                  name="speed"
+                  min="0"
+                  max="6000"
+                  step="50"
+                  value="500"
+                  data-digits="0"
+                  data-unit=" rpm"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div data-plot="currents"></div>
+          </div>
+        </section>
+
+        <p>
+          At low speed, the motor pulls hard while the battery hardly notices. The faster it turns,
+          the more the battery has to supply for the same torque. When the controller has no voltage
+          left to give, the two currents meet, and from there both fall.
+        </p>
+        <p>
+          That is why controllers have a separate limit for each. A
+          <strong>stator limit</strong> protects the motor from overheating and the mechanism from
+          too much torque. A <strong>supply limit</strong> protects the fuses and the battery.
+        </p>
+        <p>
+          A battery has some resistance of its own, so its voltage sags when you draw a lot of
+          current. If it sags too far, the robot's electronics shut off the motors or restart. That
+          is a
+          <strong>brownout</strong>, and it tends to happen at the worst moment, when everything is
+          moving at once. The numbers below are representative: a battery with a resistance of 0.02
+          ohm, and electronics that cut the power below 7 V.
+        </p>
+
+        <section class="demo" id="battery-demo" aria-label="A tired battery">
+          <h3>Too much for the battery</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Motors running <output for="motorCount"></output>
+                <input
+                  type="range"
+                  name="motorCount"
+                  min="1"
+                  max="8"
+                  step="1"
+                  value="2"
+                  data-digits="0"
+                />
+              </label>
+              <label>
+                Supply current of each <output for="each"></output>
+                <input
+                  type="range"
+                  name="each"
+                  min="0"
+                  max="60"
+                  step="5"
+                  value="40"
+                  data-digits="0"
+                  data-unit=" A"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div data-plot="battery"></div>
+          </div>
+        </section>
+
+        <h2 id="operating-point">The operating point</h2>
+
+        <p>
+          At any moment a motor has one speed and one torque. That is its
+          <strong>operating point</strong>, and you can draw it as a dot on the torque-speed chart.
+          The voltage and both currents follow from it. Working out whether a motor can do a job
+          comes down to a simple question: does the dot stay inside all of the limits?
+        </p>
+        <p>
+          Drag the dot below. The solid blue line is as far as 12 V will take the motor. The dashed
+          yellow line is a stator limit of 80 A, and the dotted red curve is a supply limit of 40 A.
+          The green area is inside all three. It has a different shape for each motor.
+        </p>
+
+        <section class="demo" id="point-demo" aria-label="Move the operating point">
+          <h3>Move the operating point</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Motor
+                <select name="motor">
+                  <option value="kraken" selected>Kraken X60</option>
+                  <option value="falcon">Falcon 500</option>
+                  <option value="neo">NEO</option>
+                  <option value="neo550">NEO 550</option>
+                </select>
+              </label>
+              <label>
+                Gear ratio <output for="ratio"></output>
+                <input
+                  type="range"
+                  name="ratio"
+                  min="1"
+                  max="50"
+                  step="1"
+                  value="10"
+                  data-digits="0"
+                  data-unit=" : 1"
+                />
+              </label>
+              <label>
+                Motors <output for="count"></output>
+                <input
+                  type="range"
+                  name="count"
+                  min="1"
+                  max="4"
+                  step="1"
+                  value="1"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div>
+              <h4>Torque-speed chart of one motor</h4>
+              <canvas
+                role="img"
+                aria-label="Torque against speed, with the voltage, stator current and supply current limits and a movable operating point"
+              ></canvas>
+              <p class="hint">Drag the circle, or focus the drawing and use the arrow keys.</p>
+            </div>
+            <div class="wide">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Each motor</th>
+                    <th scope="col">Now</th>
+                    <th scope="col">Limit</th>
+                    <th scope="col">Fits?</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Voltage</th>
+                    <td></td>
+                    <td>12 V</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Stator</th>
+                    <td></td>
+                    <td>80 A</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Supply</th>
+                    <td></td>
+                    <td>40 A</td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <h2 id="elevator">Lift the elevator</h2>
+
+        <p>
+          Now for the real thing. A motor winds a cable onto a drum of 22 mm radius and lifts a
+          carriage by 1 metre. The carriage speeds up smoothly and slows down again before the top.
+          At every moment, the cable has to carry the weight of the load and accelerate it, and the
+          motor has to spin up its own rotor as well. The gearbox is 90% efficient.
+        </p>
+        <p>
+          Divide the pull by the gearing to get the motor's torque, and multiply the carriage's
+          speed by it to get the motor's speed. Do that for the whole lift, and the operating point
+          draws a path across the chart. Drag it along its path, or press Play.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Choose a gear ratio that lets a single motor lift 14 kg or
+          more in under a second, without passing the supply current limit. The voltage and the
+          stator current have to stay within their limits too.
+        </p>
+
+        <section class="demo" id="elevator-demo" aria-label="Elevator demo">
+          <h3>Elevator demo</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Motor
+                <select name="motor">
+                  <option value="kraken" selected>Kraken X60</option>
+                  <option value="falcon">Falcon 500</option>
+                  <option value="neo">NEO</option>
+                  <option value="neo550">NEO 550</option>
+                </select>
+              </label>
+              <label>
+                Gear ratio <output for="ratio"></output>
+                <input
+                  type="range"
+                  name="ratio"
+                  min="1"
+                  max="20"
+                  step="0.5"
+                  value="2"
+                  data-unit=" : 1"
+                />
+              </label>
+              <label>
+                Motors <output for="count"></output>
+                <input
+                  type="range"
+                  name="count"
+                  min="1"
+                  max="3"
+                  step="1"
+                  value="1"
+                  data-digits="0"
+                />
+              </label>
+              <label>
+                Load <output for="load"></output>
+                <input
+                  type="range"
+                  name="load"
+                  min="2"
+                  max="30"
+                  step="1"
+                  value="14"
+                  data-digits="0"
+                  data-unit=" kg"
+                />
+              </label>
+              <label>
+                Lift time <output for="duration"></output>
+                <input
+                  type="range"
+                  name="duration"
+                  min="0.7"
+                  max="2"
+                  step="0.05"
+                  value="0.95"
+                  data-digits="2"
+                  data-unit=" s"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p class="hint" data-readout></p>
+            </form>
+            <div>
+              <h4>Elevator</h4>
+              <canvas
+                data-elevator
+                role="img"
+                aria-label="An elevator carriage lifting a load"
+              ></canvas>
+            </div>
+            <p class="goal wide" role="status"></p>
+            <div>
+              <h4>Torque-speed chart of one motor</h4>
+              <canvas
+                data-chart
+                role="img"
+                aria-label="Torque against speed, with the limits and the path of the operating point during the lift"
+              ></canvas>
+              <p class="hint">
+                Drag the circle along its path, or focus the drawing and use the arrow keys. Solid
+                blue: 12 V. Dashed yellow: 80 A stator. Dotted red: 40 A supply.
+              </p>
+            </div>
+            <div>
+              <h4>At this moment</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Each motor</th>
+                    <th scope="col">Now</th>
+                    <th scope="col">Limit</th>
+                    <th scope="col">Fits?</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Voltage</th>
+                    <td></td>
+                    <td>12 V</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Stator</th>
+                    <td></td>
+                    <td>80 A</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Supply</th>
+                    <td></td>
+                    <td>40 A</td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div data-plot="voltage"></div>
+            <div data-plot="stator"></div>
+            <div data-plot="supply"></div>
+          </div>
+        </section>
+
+        <p>Here is what to look for:</p>
+        <ul>
+          <li>
+            With <strong>too little gearing</strong>, the motor turns slowly and needs a lot of
+            torque. The stator current is high, much of the power turns into heat, and the battery
+            has to pay for it.
+          </li>
+          <li>
+            With <strong>too much gearing</strong>, the torque is small but the motor has to spin so
+            fast that 12 V isn't enough.
+          </li>
+          <li>
+            In between is a range of ratios that work. Load the carriage a little more, and it
+            shrinks to nothing.
+          </li>
+          <li>
+            Add a second motor and the range opens up. Each motor now carries half of the load,
+            though both of them draw from the same battery.
+          </li>
+        </ul>
+        <p>
+          In a real robot, leave some room. The battery won't stay at 12 V, as we have seen, and the
+          controller needs some voltage in hand to correct errors.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> plans motions for robot arms that
+          respect the limits of real motors. The function
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/include/swoop/internal/limits.hpp#L14"
+            ><code>motorPoint</code></a
+          >
+          is this page in three lines. It takes the effort and the speed of a joint. Dividing the
+          effort by the number of motors, the torque constant, the gearing and the efficiency gives
+          the stator current. The voltage equation gives the voltage, and the power balance gives
+          the supply current.
+        </p>
+        <p>
+          The effort comes from <a href="inverse-dynamics.html">inverse dynamics</a>, with the rotor
+          inertia times the gear ratio squared already added. swoop checks the three results along
+          the whole motion, and the current limits are per motor. When a motor slows a load down, it
+          can feed current back into the battery. swoop doesn't limit that current, and neither does
+          our demo.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+
+        <p>In this tutorial, you learned what decides whether a motor is up to the job:</p>
+        <ul>
+          <li>Torque is proportional to current, and back-EMF to speed</li>
+          <li>The voltage has to cover both, which gives the torque-speed curve</li>
+          <li>
+            Gearing trades speed for torque, and makes the rotor feel heavier by the ratio squared
+          </li>
+          <li>Stator current heats the motor, and supply current drains the battery</li>
+        </ul>
+        <p>
+          We used a ready-made smooth lift here. How to design one, so that it is as quick as the
+          motor allows, is the subject of the tutorial on
+          <a href="motion-profiles.html">motion profiles</a>.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

@@ -12,7 +12,8 @@ export function createPlayer(section, { duration, show }) {
     button.textContent = loop.playing ? 'Pause' : 'Play';
   };
   const loop = createLoop(section, (seconds) => {
-    time = Math.min(time + seconds, duration());
+    // The first frame can carry a time from just before play() was called.
+    time = Math.min(time + Math.max(seconds, 0), duration());
     if (time >= duration()) {
       loop.pause();
       label();

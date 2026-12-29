@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Collision Shapes and Signed Distance</title>
+    <meta
+      name="description"
+      content="Wrap robot parts in simple shapes, measure the signed distance between them, and find the shortest way out of an overlap."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/collision-shapes.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Collision Shapes and Signed Distance</h1>
+
+        <h2 id="introduction">Introduction</h2>
+        <p>How far is the robot from hitting something, and which way is out?</p>
+        <p>
+          A robot arm that plans its own motions asks this question thousands of times per plan, for
+          every part that could hit something. A plain "yes, that collides" is not enough. To stay
+          safe, it needs to know how much room is left. To fix a bad motion, it needs to know which
+          way to move, and how far.
+        </p>
+        <p>
+          In this tutorial, we will wrap robot parts in simple shapes, and then measure the distance
+          between those shapes with a single number that works whether they are apart or
+          overlapping. We will use positions of parts as if they are already known. If you want to
+          know where they come from, start with
+          <a href="coordinate-frames.html">coordinate frames</a> and
+          <a href="forward-kinematics.html">forward kinematics</a>.
+        </p>
+
+        <h2 id="simple-shapes">Wrapping parts in simple shapes</h2>
+        <p>
+          A real robot link has bolts, holes, cables and curved castings. Its CAD model may have a
+          hundred thousand triangles. Measuring the distance between two of those is slow, and most
+          of the detail does not matter: nobody plans to pass a pole through a bolt hole.
+        </p>
+        <p>
+          Instead, we wrap each part in a simple shape that covers all of it. If the wraps don't
+          touch, then the parts inside them can't touch either. The price is some wasted space
+          around the part, where the robot believes it would collide but would not. Three shapes do
+          most of the work:
+        </p>
+        <ul>
+          <li><strong>Sphere:</strong> every point within some radius of a center point.</li>
+          <li>
+            <strong>Capsule:</strong> every point within some radius of a line segment. It looks
+            like a pill, and fits arm links well.
+          </li>
+          <li><strong>Box:</strong> six flat sides, for things like bumpers, tables and walls.</li>
+        </ul>
+        <p>
+          These sound like three kinds of shape that need three kinds of code. There is a neater way
+          to see them. Start with a box, called the <strong>core</strong>, then pad it on every side
+          by a rounding radius. Shrink the core to a line and you get a capsule. Shrink it to a
+          point and you get a sphere. Set the radius to zero and you get a plain box.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Rounded box - </strong>All the points within a distance \(r\) of a box core. If
+            the core reaches \(h_x\) and \(h_y\) from its center along its own sides, the shape is
+            described by just \((h_x, h_y, r)\), plus where it is and how it is turned. In 3D there
+            is one more half size, \(h_z\).
+          </p>
+        </aside>
+        <p>
+          Everything on this page is drawn in 2D, where a sphere becomes a circle. Below is a robot
+          link seen from the side. Can you cover it with a capsule? Can you find a rounded box that
+          wastes less space? The dashed line is the core.
+        </p>
+
+        <section class="demo" id="wrap-demo" aria-label="Wrap a part">
+          <h3>Wrap a part</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Shape</h4>
+              <label>
+                Core half length <output for="x"></output>
+                <input
+                  type="range"
+                  name="x"
+                  min="0"
+                  max="16"
+                  step="0.5"
+                  value="0"
+                  data-unit=" cm"
+                />
+              </label>
+              <label>
+                Core half height <output for="y"></output>
+                <input type="range" name="y" min="0" max="8" step="0.5" value="0" data-unit=" cm" />
+              </label>
+              <label>
+                Rounding radius <output for="radius"></output>
+                <input
+                  type="range"
+                  name="radius"
+                  min="0"
+                  max="10"
+                  step="0.5"
+                  value="7"
+                  data-unit=" cm"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Robot link</h4>
+              <canvas
+                role="img"
+                aria-label="A robot link seen from the side, with a rounded box drawn around it. Corners that stick out have a red ring."
+              ></canvas>
+            </div>
+            <table class="wide">
+              <tbody>
+                <tr>
+                  <th scope="row">Shape</th>
+                  <td data-value="kind"></td>
+                </tr>
+                <tr>
+                  <th scope="row">Covers the part</th>
+                  <td data-value="covered"></td>
+                </tr>
+                <tr>
+                  <th scope="row">Size</th>
+                  <td data-value="extra"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <p>
+          The core is where the useful trick hides. To find the distance between two padded shapes,
+          we can measure between the two cores, which are just points, lines and boxes, and then
+          subtract both radii at the end.
+        </p>
+
+        <h2 id="signed-distance">Signed distance</h2>
+        <p>
+          The easiest pair is two circles. Their cores are their center points, so we measure from
+          center to center and subtract the two radii:
+        </p>
+        <p>\[ d = \lVert c_A - c_B \rVert - r_A - r_B \]</p>
+        <p>
+          Here \(c_A\) and \(c_B\) are the centers, and the bars mean the length of the arrow
+          between them. Look at what happens when the circles overlap. The centers are closer
+          together than the two radii added up, so \(d\) is negative. We get this for free, and it
+          is very useful.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Signed distance - </strong>A positive number is the size of the gap between two
+            shapes. Zero means that they just touch. A negative number is an overlap, and its size
+            is the length of the shortest push that would separate them, also called the
+            <strong>penetration depth</strong>.
+          </p>
+        </aside>
+        <p>
+          Why not call every overlap zero? Imagine an optimizer that has to repair a motion where
+          the arm passes through a table. If all overlaps count as zero, a tiny change to the motion
+          changes nothing, and it has no clue what to try next. With a signed distance, going from
+          -8 cm to -7 cm is visible progress.
+        </p>
+
+        <h2 id="closest-points">Closest points, the normal and margins</h2>
+        <p>
+          The distance comes with two <strong>closest points</strong>: the point on A that is
+          nearest to B, and the point on B that is nearest to A. The arrow from one to the other,
+          scaled to a length of 1, is the <strong>normal</strong>, \(n\). On this page it points
+          from B towards A, so it answers the second half of our question: moving A along \(n\) is
+          the quickest way to make more room. When the shapes overlap, the two points are the
+          deepest ones, and \(n\) still points the way out.
+        </p>
+        <p>
+          Robots also need some room for error. Joints are never exactly where they are told to be,
+          and wraps are never perfect. So instead of asking for \(d \ge 0\), we ask for a gap of at
+          least \(m\), the <strong>safety margin</strong>:
+        </p>
+        <p>\[ d \ge m \]</p>
+        <p>
+          Drag the circles below. Find the three cases: clear with margin to spare, clear but too
+          close, and overlapping. The dashed ring is the margin.
+        </p>
+
+        <section class="demo" id="gap-demo" aria-label="Distance between two circles">
+          <h3>Distance between two circles</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Radius of A <output for="radiusA"></output>
+                <input
+                  type="range"
+                  name="radiusA"
+                  min="2"
+                  max="9"
+                  step="0.5"
+                  value="5"
+                  data-unit=" cm"
+                />
+              </label>
+              <label>
+                Radius of B <output for="radiusB"></output>
+                <input
+                  type="range"
+                  name="radiusB"
+                  min="2"
+                  max="9"
+                  step="0.5"
+                  value="7"
+                  data-unit=" cm"
+                />
+              </label>
+              <label>
+                Safety margin <output for="margin"></output>
+                <input
+                  type="range"
+                  name="margin"
+                  min="0"
+                  max="6"
+                  step="0.5"
+                  value="3"
+                  data-unit=" cm"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Shapes</h4>
+              <canvas
+                role="img"
+                aria-label="Two draggable circles, the closest points on each, the distance between them and an arrow for the normal"
+              ></canvas>
+              <p class="hint">
+                Drag a white handle, or focus the drawing and use the arrow keys. N selects the next
+                handle.
+              </p>
+            </div>
+            <table class="wide">
+              <tbody>
+                <tr>
+                  <th scope="row">Center to center</th>
+                  <td data-value="centers"></td>
+                </tr>
+                <tr>
+                  <th scope="row">Signed distance</th>
+                  <td data-value="value"></td>
+                </tr>
+                <tr>
+                  <th scope="row">Room left after the margin</th>
+                  <td data-value="slack"></td>
+                </tr>
+                <tr>
+                  <th scope="row">Verdict</th>
+                  <td data-value="verdict"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <h2 id="shadows">Finding a gap with shadows</h2>
+        <p>
+          Circles were easy because they look the same from every side. Boxes don't. The distance
+          between two boxes depends on which corners and sides face each other, so we need another
+          idea.
+        </p>
+        <p>
+          Imagine shining a light on both boxes, so that each one casts a shadow on a wall. If you
+          can see light between the two shadows, then there must be a gap between the boxes. The
+          opposite does not hold. When the shadows overlap, the boxes might collide, or you might
+          just be looking from an unhelpful side.
+        </p>
+        <p>
+          A direction to cast shadows on is called an <strong>axis</strong>. In 2D, the wall is a
+          line along that axis. The shadow of a box is centered on the shadow of its center. Its
+          half length, \(e\), adds up how much each side of the box contributes along the axis
+          \(n\):
+        </p>
+        <p>\[ e = h_x \, |u_x \cdot n| + h_y \, |u_y \cdot n| \]</p>
+        <p>
+          where \(u_x\) and \(u_y\) are the directions of the box's own sides. The dot product \(u_x
+          \cdot n\) is 1 when a side runs along the axis, and 0 when it is square to it. Then the
+          gap between two shadows is the distance between their centers, minus both half lengths:
+        </p>
+        <p>\[ s(n) = |(c_A - c_B) \cdot n| - e_A - e_B \]</p>
+        <p>
+          This is the same recipe as for the circles: center to center, minus the reach of each
+          shape. A negative \(s\) means that the shadows overlap. The two boxes below are not
+          touching, but the first axis doesn't show it. Turn the axis until you find a gap.
+        </p>
+
+        <section class="demo" id="shadow-demo" aria-label="Turn the axis">
+          <h3>Turn the axis</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Direction of the axis <output for="direction"></output>
+                <input
+                  type="range"
+                  name="direction"
+                  min="0"
+                  max="180"
+                  step="1"
+                  value="60"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <table>
+                <tbody>
+                  <tr>
+                    <th scope="row">Shadows</th>
+                    <td data-value="shadows"></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Signed distance</th>
+                    <td data-value="value"></td>
+                  </tr>
+                </tbody>
+              </table>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Boxes and shadows</h4>
+              <canvas
+                role="img"
+                aria-label="Two boxes and the shadow that each one casts on an axis whose direction you choose"
+              ></canvas>
+              <p class="hint">Drag box A by its white handle, or use the arrow keys.</p>
+            </div>
+            <div class="wide" data-plot></div>
+          </div>
+        </section>
+        <p>
+          The black curve shows the gap for every direction at once. Its highest point is the signed
+          distance. That is true for a gap and for an overlap, and it gives us a new way to think
+          about the problem:
+          <strong
+            >the distance between two shapes is their widest gap, seen from the best side</strong
+          >.
+        </p>
+
+        <h2 id="separating-axis-test">The separating axis test</h2>
+        <p>
+          Trying every direction would be slow. Luckily, we don't have to. Drag box A in the last
+          demo until the boxes overlap, and look at where the curve peaks. The top is always at one
+          of the upright lines, which mark the directions of the boxes' own sides.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Separating axis test - </strong>Two boxes in 2D are apart exactly when their
+            shadows are apart on at least one of four axes: the two side directions of A, and the
+            two side directions of B.
+          </p>
+        </aside>
+        <p>
+          Here is why. Push two overlapping boxes apart by the shortest route, and stop when they
+          just touch. They will be resting with a corner of one against a side of the other. The way
+          out was square to that side, and so it runs along one of the box's own directions.
+        </p>
+        <p>
+          So for an overlap, we compute \(s(n)\) for the four candidates and keep the largest one,
+          which is the one closest to zero. That gives the depth and the normal in one go. For a
+          gap, we have to be a bit more careful. If two corners face each other, the best direction
+          runs from corner to corner, which need not be one of the four. Then the test still proves
+          that there is a gap, but the number it gives is too small. In that case we measure the
+          real distance between the corners and sides instead.
+        </p>
+
+        <h2 id="shortest-push">Finding the shortest push</h2>
+        <p>
+          Now put it all together. Below you can drag and turn two shapes. The strips show the
+          shadows of both boxes on each of the four axes, and the shaded strip is the axis that
+          separates them most. That axis is also drawn beside the boxes.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Overlap two boxes, then separate them with the shortest
+          possible push. Turn at least one of them first to make it interesting. You have 1 cm to
+          spare.
+        </p>
+
+        <section class="demo" id="distance-demo" aria-label="Signed distance and the shortest push">
+          <h3>Signed distance and the shortest push</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Shapes</h4>
+              <label>
+                Shape A
+                <select name="shapeA">
+                  <option value="box" selected>Box</option>
+                  <option value="capsule">Capsule</option>
+                  <option value="circle">Circle</option>
+                </select>
+              </label>
+              <label>
+                Angle of A <output for="angleA"></output>
+                <input
+                  type="range"
+                  name="angleA"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="20"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <label>
+                Shape B
+                <select name="shapeB">
+                  <option value="box" selected>Box</option>
+                  <option value="capsule">Capsule</option>
+                  <option value="circle">Circle</option>
+                </select>
+              </label>
+              <label>
+                Angle of B <output for="angleB"></output>
+                <input
+                  type="range"
+                  name="angleB"
+                  min="-180"
+                  max="180"
+                  step="1"
+                  value="-35"
+                  data-digits="0"
+                  data-unit="°"
+                />
+              </label>
+              <button type="button" data-push>Start the push</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>Scene</h4>
+              <canvas
+                data-scene
+                role="img"
+                aria-label="Two shapes that can be dragged and turned, with their closest points, normal, distance, and shadows on the best axis"
+              ></canvas>
+              <p class="hint">
+                Drag the middle of a shape to move it, and the outer handle to turn it. Or focus the
+                drawing and use the arrow keys. N selects the next handle.
+              </p>
+            </div>
+            <div>
+              <h4>Shadows on each axis</h4>
+              <canvas
+                data-strips
+                role="img"
+                aria-label="The shadows of both boxes on each of the four candidate axes, with the gap or overlap in centimeters"
+              ></canvas>
+            </div>
+            <table class="wide">
+              <tbody>
+                <tr>
+                  <th scope="row">Signed distance</th>
+                  <td data-value="value"></td>
+                </tr>
+                <tr>
+                  <th scope="row">Direction of the normal</th>
+                  <td data-value="normal"></td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="goal wide" role="status"></p>
+          </div>
+        </section>
+        <p>
+          If you got stuck, look for the strip with the smallest overlap before you start. The
+          shortest push runs along that axis, and is as long as that overlap. Pushing in the other
+          direction along the same axis is much longer, because A then has to cross the rest of B.
+        </p>
+        <p>
+          Try a capsule or a circle as well. The distance, closest points and normal mean the same
+          thing for every pair, which is exactly what makes them so convenient.
+        </p>
+
+        <h2 id="code">In code</h2>
+        <p>The separating axis test fits in a few lines of pseudocode:</p>
+        <aside class="callout">
+          <h3>Signed distance between two rounded boxes</h3>
+          <ol>
+            <li>List the side directions of both cores.</li>
+            <li>For each direction, compute the gap between the shadows, \(s(n)\).</li>
+            <li>Keep the direction with the largest gap.</li>
+            <li>
+              If that gap is negative, the cores overlap. The gap is the core distance, and the
+              direction is the normal.
+            </li>
+            <li>
+              If it is positive, the cores are apart. Find the closest pair of points on the two
+              cores. Their distance is the core distance, and the arrow between them is the normal.
+            </li>
+            <li>Subtract both rounding radii.</li>
+          </ol>
+        </aside>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          <a href="https://github.com/jkleiber/swoop">swoop</a> is a trajectory optimizer for robot
+          arms, and it treats every collision shape as a rounded box. Its
+          <a
+            href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/distance.cpp"
+            >shapeDistance function</a
+          >
+          follows the steps above in 3D. Two things change there:
+        </p>
+        <ul>
+          <li>
+            There are 15 axes to try instead of 4. Each box has three side directions. In 3D, two
+            boxes can also meet edge to edge, so each of the nine pairs of edges adds the direction
+            that is square to both of them.
+          </li>
+          <li>
+            It stops early when it can. If the shadows are already further apart than the planner
+            cares about, there is no need for the exact distance.
+          </li>
+        </ul>
+        <p>
+          For two cores that are apart, swoop has a direct formula for points and lines. For
+          everything else it uses an algorithm called GJK.
+        </p>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>
+          We wrapped complicated parts in simple shapes, and gave every pair of shapes a signed
+          distance: positive for a gap, negative for an overlap. The closest points and the normal
+          tell us which way to go, and a margin keeps us away from the edge. For boxes, a handful of
+          shadows is enough to find the shortest way out.
+        </p>
+        <p>
+          We skipped over one step: finding the closest points of two shapes that are apart.
+          Checking every corner against every side works in 2D, but gets slow and fiddly in 3D. In
+          <a href="gjk.html">the next tutorial</a>, we will look at an algorithm that does it for
+          any two convex shapes, in just a few steps.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

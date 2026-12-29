@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="532" height="259" viewBox="0 0 532 259">
+  <rect width="532" height="259" fill="#f6f7f9" />
+  <g stroke="#e6e8ec" stroke-width="2">
+    <path d="M0 52H532M0 104H532M0 156H532M0 208H532M58 0V259M110 0V259M162 0V259M214 0V259M266 0V259M318 0V259M370 0V259M422 0V259M474 0V259" />
+  </g>
+  <path d="M62 178 206 92" stroke="#257de0" stroke-opacity=".22" stroke-width="92" stroke-linecap="round" />
+  <path d="M62 178 206 92" stroke="#257de0" stroke-width="42" stroke-linecap="round" />
+  <circle cx="62" cy="178" r="11" fill="#fff" />
+  <circle cx="206" cy="92" r="11" fill="#fff" />
+  <g transform="rotate(20 412 150)">
+    <rect x="346" y="96" width="132" height="108" rx="6" fill="#f47230" fill-opacity=".28" stroke="#f47230" stroke-width="5" />
+  </g>
+  <path d="M252 96 354 113" stroke="#0a7a2f" stroke-width="6" />
+  <circle cx="252" cy="96" r="9" fill="#0a7a2f" />
+  <circle cx="357" cy="113" r="9" fill="#0a7a2f" />
+  <text x="306" y="82" fill="#0a7a2f" font-family="sans-serif" font-size="28" font-weight="bold" text-anchor="middle">+ d</text>
+</svg>

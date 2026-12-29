@@ -1,0 +1,4 @@
+/* A second heading in the same column of a demo needs room above it. */
+#price-demo h4:not(:first-child) {
+  margin-top: 1.5rem;
+}

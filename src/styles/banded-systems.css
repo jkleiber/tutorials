@@ -1,0 +1,47 @@
+/* Rows of buttons that hold the order of the unknowns. */
+.order {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.prose .order li {
+  margin: 0;
+}
+
+.demo .order button {
+  width: 100%;
+  margin: 0;
+  padding: 0.6rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo .order button[aria-pressed='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* The equations of the substitution demo: four coefficients, the unknown, the right side. */
+.equations td:nth-child(5) {
+  border-left: 2px solid var(--ink-soft);
+  font-weight: 600;
+}
+
+.equations td:nth-child(6) {
+  border-left: 2px solid var(--ink-soft);
+}
+
+.equations .now {
+  background: #fdeadf;
+}
+
+.demo .equations :is(th, td) {
+  text-align: center;
+}
+
+.demo .spaced {
+  margin-top: 1.5rem;
+}

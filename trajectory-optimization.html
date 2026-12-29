@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trajectory Optimization</title>
+    <meta
+      name="description"
+      content="Learn how a computer plans a fast and safe robot arm motion, by stepping through an optimizer one iteration at a time."
+    />
+    <link rel="icon" href="./src/img/submarine.png" />
+    <script type="module" src="./src/js/trajectory-optimization.js"></script>
+  </head>
+  <body>
+    <!-- @include header -->
+    <div class="lesson">
+      <nav class="toc" aria-label="On this page">
+        <h2>On this page</h2>
+        <!-- @toc -->
+      </nav>
+      <main class="prose">
+        <h1>Trajectory Optimization</h1>
+
+        <h2 id="introduction">Introduction</h2>
+        <p>How do you plan a motion that is both fast and safe?</p>
+        <p>
+          The earlier tutorials each solved one part of this. We can describe a motion with a few
+          numbers, work out the torque it needs, measure how far the arm is from an obstacle, find a
+          way round, and improve a guess step by step. In this tutorial, we will put those parts
+          together into one planner. You will watch it bend a motion around an obstacle, one
+          iteration at a time. You will also see it fail, and learn what to do about that.
+        </p>
+        <p>
+          The arm is the one from <a href="configuration-space.html">Configuration Space</a>, with a
+          shoulder and an elbow. It moves in a vertical plane, so its motors also have to hold it up
+          against gravity.
+        </p>
+
+        <h2 id="path-and-trajectory">A path and a trajectory</h2>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>Path - </strong>Where the robot goes: a line through its poses, with no mention
+            of time.
+          </p>
+          <p>
+            <strong>Trajectory - </strong>Where the robot is at every moment. It is a path together
+            with its timing.
+          </p>
+        </aside>
+        <p>
+          Think of a train line. The rails are the path. The timetable is what turns it into a
+          trajectory. Two trains on the same rails can have very different timetables, and one of
+          them may ask for more than the engine can give.
+        </p>
+        <p>
+          The same is true for our arm. Below, the path never changes. Try the different timings,
+          and shorten the duration. When do the motors run out of speed, and when do they run out of
+          torque?
+        </p>
+
+        <section class="demo" id="timing-demo" aria-label="One path, many trajectories">
+          <h3>One path, many trajectories</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Timing</h4>
+              <label
+                ><input type="radio" name="timing" value="even" checked /> Ease in and out</label
+              >
+              <label><input type="radio" name="timing" value="rush" /> Rush, then wait</label>
+              <label><input type="radio" name="timing" value="wait" /> Wait, then rush</label>
+              <label>
+                Duration <output for="duration"></output>
+                <input
+                  type="range"
+                  name="duration"
+                  min="0.6"
+                  max="4"
+                  step="0.1"
+                  value="2"
+                  data-unit=" s"
+                />
+              </label>
+              <button type="button" data-play>Play</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p data-status role="status"></p>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="An arm swinging along a fixed path, with dots that mark where the gripper is at equal steps in time"
+              ></canvas>
+              <p class="hint">
+                The dots are equal steps in time. Where they are far apart, the arm is fast.
+              </p>
+            </div>
+            <div data-plot="speed"></div>
+            <div data-plot="torque"></div>
+          </div>
+        </section>
+
+        <p>
+          This is why a <a href="rrt-connect.html">path search</a> is not enough. It finds the
+          rails, but motors have limits on speed and torque, and those depend on the timetable. The
+          best route may even depend on the timing: a longer way round can be faster if it keeps the
+          arm folded, where it is easier to swing. So we want to choose the path and the timing
+          together.
+        </p>
+
+        <h2 id="unknowns-and-cost">What to choose, and what to aim for</h2>
+        <p>
+          To hand a problem to a computer, we have to say which numbers it may change, and how to
+          score the result.
+        </p>
+        <p>
+          The numbers are easy to pick, since we have <a href="b-splines.html">B-splines</a>. A
+          motion is a row of control points, each with one angle per joint, and a duration. The
+          first three points and the last three are fixed by the start and the goal, where the arm
+          stands still. Everything in between is free. Our arm uses 32 pieces, which leaves 29 free
+          points with two angles each. Together with the duration, that makes 59 unknowns.
+        </p>
+        <p>
+          For the score, we want the duration to be short. If that were all, the computer would ask
+          for a motion that takes no time at all. So we add a small price for <strong>jerk</strong>,
+          which is how suddenly the acceleration changes. A
+          <a href="motion-profiles.html">low-jerk motion</a> is gentler on gears and doesn't shake
+          the arm.
+        </p>
+        <p>
+          In the demo, all limits are switched off, so nothing matters except these two wishes. The
+          slider sets how much jerk counts.
+        </p>
+
+        <section class="demo" id="cost-demo" aria-label="Fast against gentle">
+          <h3>Fast against gentle</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Weight of jerk, as a power of ten <output for="weight"></output>
+                <input type="range" name="weight" min="-4" max="0" step="0.1" value="-2" />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p data-status role="status"></p>
+            </form>
+            <div data-plot></div>
+          </div>
+        </section>
+
+        <p>
+          The slider covers a factor of 10,000, but the duration only changes by a factor of about
+          six. As a formula, the score is \[ \text{cost} = \frac{T}{T_0} + \frac{w}{2}
+          \sum_{\text{pieces}} \sum_{\text{joints}} \left( \frac{\Delta a}{a_{\text{typ}}} \right)^2
+          \] where \(T\) is the duration of the motion, \(T_0\) is the duration of the first guess,
+          and \(w\) is the weight. For each piece of the spline, \(\Delta a\) is the change in
+          acceleration from its start to its end. That is the jerk times the time the piece takes.
+          We divide it by a typical acceleration for the joint, \(a_{\text{typ}}\), so that a heavy
+          shoulder and a light elbow are judged fairly.
+        </p>
+
+        <h3>The rules</h3>
+        <p>The score says what we would like. The limits say what must be true. A motion may not</p>
+        <ul>
+          <li>turn a joint past the end of its range,</li>
+          <li>turn a joint faster than its top speed,</li>
+          <li>
+            need more torque than the motor can give, which we find with
+            <a href="inverse-dynamics.html">inverse dynamics</a>, or
+          </li>
+          <li>
+            touch an obstacle, which means that the
+            <a href="collision-shapes.html">signed distance</a> has to stay positive.
+          </li>
+        </ul>
+        <p>
+          The optimizer turns each broken limit into a penalty, and raises the penalty until the
+          limit is kept. The
+          <a href="augmented-lagrangian.html">augmented Lagrangian tutorial</a> explains how that
+          works. Between those raises, it takes <a href="gauss-newton.html">Gauss-Newton</a> steps:
+          it pretends the problem is simple close to the present motion, solves that simple problem,
+          and moves there.
+        </p>
+
+        <h2 id="only-neighbours">Every cost has few neighbours</h2>
+        <p>
+          Each step means solving for all 59 unknowns at once. For a real arm with six joints there
+          are 175. That sounds slow, and it has to happen dozens of times. What saves us is that
+          hardly any of the unknowns have to do with each other.
+        </p>
+        <p>
+          Take the speed limit near the start of the motion. It depends on two neighbouring control
+          points and the duration. It doesn't care about the points near the goal. The same goes for
+          the others: jerk needs four points in a row, and torque and collisions at one moment need
+          three. The table below has one row and one column for each unknown. A square is coloured
+          if some cost uses both of its unknowns together.
+        </p>
+
+        <section class="demo" id="pattern-demo" aria-label="Who depends on whom">
+          <h3>Who depends on whom</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Pick one cost</h4>
+              <label>
+                Kind
+                <select name="kind">
+                  <option value="jerk">Jerk</option>
+                  <option value="velocity">Speed limit</option>
+                  <option value="torque" selected>Torque limit</option>
+                  <option value="clearance">Collision</option>
+                  <option value="duration">Duration</option>
+                </select>
+              </label>
+              <label>
+                Place along the motion <output for="place"></output>
+                <input
+                  type="range"
+                  name="place"
+                  min="2"
+                  max="14"
+                  step="1"
+                  value="6"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <h4>Control points</h4>
+              <canvas
+                data-points
+                role="img"
+                aria-label="A row of control points. The ones that the chosen cost depends on are filled in orange."
+              ></canvas>
+              <p class="hint">Grey points are fixed by the start and the goal.</p>
+            </form>
+            <div>
+              <h4>Pairs of unknowns</h4>
+              <canvas
+                data-matrix
+                role="img"
+                aria-label="A square grid. The coloured squares form a band along the diagonal, plus the last row and column."
+              ></canvas>
+              <p class="hint">
+                Two rows for each free control point, one per joint. The last row and column are the
+                duration. Orange squares with a dot belong to the cost you picked, and blue ones to
+                any of the others.
+              </p>
+            </div>
+            <p class="wide" data-status role="status"></p>
+          </div>
+        </section>
+
+        <p>
+          Slide the place along the motion, and the orange block slides along the diagonal. All of
+          the blocks together make a narrow band. Only the duration, in the last row and column, is
+          connected to almost everything. The shape looks like an arrow pointing down and to the
+          right. A <a href="banded-systems.html">banded solver</a> skips the empty squares. For our
+          59 unknowns, only 777 of the 3,481 squares can be filled, and the share keeps shrinking as
+          the motion gets longer. So a motion with twice as many pieces takes only about twice as
+          long to solve.
+        </p>
+        <aside class="callout">
+          <h3>Definition</h3>
+          <p>
+            <strong>K-order Markov optimization (KOMO) - </strong>Trajectory optimization where
+            every cost depends on only a few neighbouring points in a row, so that the equations
+            form a band.
+          </p>
+          <p>
+            "Markov" is the name for a chain where each link only knows its close neighbours.
+            "K-order" says how many neighbours that is. The jerk of our spline looks back over three
+            points, so here it is 3.
+          </p>
+        </aside>
+
+        <h2 id="several-guesses">Several starting guesses</h2>
+        <p>
+          The optimizer improves a guess. It feels which way is downhill from where it is, and it
+          can't see over the next hill. If the first guess goes to the left of an obstacle, the
+          result usually does too, even if the right side is much quicker.
+        </p>
+        <p>
+          The simplest guess is a straight line on the map of joint angles, from start to goal. It
+          may go right through an obstacle, and that is fine: the collision penalty can often push
+          it out. Other guesses come from <a href="rrt-connect.html">RRT-Connect</a>, which finds a
+          clear path at random. A different random seed gives a different path. Try a few on the
+          scene below. The dotted line is the latest guess, and the solid line is what the optimizer
+          made of it.
+        </p>
+
+        <section class="demo" id="guess-demo" aria-label="Try several guesses">
+          <h3>Try several guesses</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Guesses</h4>
+              <button type="button" data-next>Try next guess</button>
+              <button type="reset" class="secondary">Reset</button>
+              <p data-status role="status"></p>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Guess</th>
+                    <th scope="col">Duration</th>
+                    <th scope="col">Result</th>
+                  </tr>
+                </thead>
+                <tbody data-rows></tbody>
+              </table>
+            </form>
+            <div>
+              <h4>The map of joint angles</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="Map of joint angles with an obstacle region, and the optimized motions that came from several guesses"
+              ></canvas>
+              <p class="hint">The grey regions are poses that hit the obstacle.</p>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          The straight line starts out inside the obstacle, and the optimizer never got it out. All
+          of the searched paths led to a motion that works, but they don't agree with each other:
+          some are faster than others. There is no way to tell from inside one result that a better
+          one exists. So a planner tries several guesses and keeps the fastest motion that works.
+        </p>
+
+        <h2 id="checking">Check before you trust</h2>
+        <p>
+          The optimizer only looks for collisions at a fixed set of moments, where one piece of the
+          spline ends and the next begins. That keeps it quick. But what happens between those
+          moments?
+        </p>
+        <p>
+          In the demo, an arm swings past a thin post. Choose how many moments to look at. How many
+          do you need before you notice the problem?
+        </p>
+
+        <section class="demo" id="check-demo" aria-label="Between the samples">
+          <h3>Between the samples</h3>
+          <div class="demo-grid">
+            <form>
+              <h4>Controls</h4>
+              <label>
+                Moments to look at <output for="count"></output>
+                <input
+                  type="range"
+                  name="count"
+                  min="3"
+                  max="40"
+                  step="1"
+                  value="8"
+                  data-digits="0"
+                />
+              </label>
+              <button type="reset" class="secondary">Reset</button>
+              <p data-samples role="status"></p>
+              <p data-between></p>
+            </form>
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="An arm drawn at several moments of one swing, with a thin post in its way"
+              ></canvas>
+            </div>
+          </div>
+        </section>
+
+        <p>
+          Looking at 19 moments finds the hit, but 20 misses it again. With this many looks it comes
+          down to luck. The check on the last line works differently. It knows how fast the arm can
+          move, so if the arm is 10 cm from the post, it knows for how long nothing can happen, and
+          looks again before that time is up. The
+          <a href="continuous-collision.html">continuous collision tutorial</a> covers this idea.
+        </p>
+        <p>
+          An optimizer has a sneaky habit here. It is rewarded for keeping the arm clear at the
+          moments where it looks. Jumping over the obstacle between two of those moments earns the
+          same reward as going around it. It isn't cheating on purpose. It does exactly what we
+          asked for, which is not what we meant.
+        </p>
+        <p>
+          So the last part of a planner doesn't trust the optimizer. It takes the finished motion
+          and tests it from scratch, between the moments as well as at them. If the motion is only
+          slightly too fast, it can be slowed down a little. If it still breaks a limit, it is
+          thrown away, no matter how pleased the optimizer was with it.
+        </p>
+
+        <h2 id="all-together">All together</h2>
+        <p>
+          Here is the whole planner. Pick a guess and press Play, or take one step at a time. The
+          dotted line is the first guess, and the blue line is the motion now. Each small dot is a
+          moment where the optimizer looks for collisions. When it has finished, the separate check
+          gives its verdict.
+        </p>
+        <p>
+          Don't expect the duration to fall steadily. If the first guess is too fast for the motors,
+          the duration jumps up while the optimizer repairs that, and then comes down as it finds
+          better ways to move. The violations jump about too, because fixing one limit often breaks
+          another for a while.
+        </p>
+        <p>
+          <strong>Design Goal:</strong> Find a start and a goal where the straight-line guess fails,
+          but the guess from path search succeeds. The separate check is the judge, with all three
+          limits switched on. You can move the obstacle too.
+        </p>
+
+        <section class="demo" id="optimizer-demo" aria-label="Plan a motion">
+          <h3>Plan a motion</h3>
+          <div class="demo-grid">
+            <div>
+              <h4>Arm</h4>
+              <canvas
+                data-room
+                role="img"
+                aria-label="The arm at its start and goal, an obstacle, and the path of the gripper"
+              ></canvas>
+              <p class="hint">
+                Drag either gripper or the obstacle, or focus the drawing and use the arrow keys. N
+                selects the next one.
+              </p>
+            </div>
+            <div>
+              <h4>The map of joint angles</h4>
+              <canvas
+                data-map
+                role="img"
+                aria-label="The same motion on a map of shoulder and elbow angles, with the poses that hit the obstacle in grey"
+              ></canvas>
+              <p class="hint">
+                The start and goal can be dragged here too. Grey poses hit the obstacle.
+              </p>
+            </div>
+            <form>
+              <fieldset>
+                <legend>First guess</legend>
+                <label
+                  ><input type="radio" name="guess" value="line" checked /> Straight line</label
+                >
+                <label><input type="radio" name="guess" value="path" /> Path search</label>
+              </fieldset>
+              <fieldset>
+                <legend>Limits</legend>
+                <label><input type="checkbox" name="speed" checked /> Speed</label>
+                <label><input type="checkbox" name="torque" checked /> Torque</label>
+                <label><input type="checkbox" name="collision" checked /> Collision</label>
+              </fieldset>
+              <button type="button" data-play>Play optimizer</button>
+              <button type="button" class="secondary" data-step>Step</button>
+              <button type="button" class="secondary" data-finish>Run to end</button>
+              <button type="button" class="secondary" data-motion>Play motion</button>
+              <button type="reset" class="secondary">Reset</button>
+            </form>
+            <div>
+              <h4>What the optimizer sees</h4>
+              <p data-progress role="status"></p>
+              <table>
+                <tbody data-violations></tbody>
+              </table>
+              <p class="hint">
+                The optimizer aims for 1% below each limit and 2 cm from the obstacle, so a little
+                over is still fine.
+              </p>
+            </div>
+            <p class="verdict wide" data-verdict role="status"></p>
+            <div class="wide">
+              <h4>Results for this scene</h4>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Guess</th>
+                    <th scope="col">Optimizer</th>
+                    <th scope="col">Separate check</th>
+                  </tr>
+                </thead>
+                <tbody data-results></tbody>
+              </table>
+            </div>
+            <p class="goal wide" role="status"></p>
+            <div class="wide" data-plot="duration"></div>
+            <div data-plot="violation"></div>
+            <div data-plot="gap"></div>
+          </div>
+        </section>
+
+        <p>If you are looking for a place to start:</p>
+        <aside class="callout">
+          <h3>Things to try</h3>
+          <ol>
+            <li>
+              Press Play on the first scene. The line starts inside the grey region and is pushed
+              out of it.
+            </li>
+            <li>
+              Drag the obstacle a little closer to the shoulder, and run the straight line again. It
+              is now harder to get past the outside of the arm.
+            </li>
+            <li>
+              Look at the dots on the map. If they lie on both sides of a grey region with none
+              inside it, the motion has jumped through.
+            </li>
+            <li>Without moving anything, switch to path search and run that.</li>
+            <li>Switch off the torque limit and see how much faster the motion gets.</li>
+          </ol>
+        </aside>
+        <p>
+          When the straight line fails, you will often see "Converged" with every violation close to
+          zero, right next to a check that says it hits the obstacle. Both are honest. The optimizer
+          reports on its dots, and the arm really is clear at every one of them. Press "Play motion"
+          to see what happens in between. The motion often takes a run-up, so that it is moving as
+          fast as it can when it passes through the obstacle.
+        </p>
+        <p>
+          The path search doesn't have this problem because its guess starts on the right side. All
+          of its points are already clear, with no reason to jump anywhere. The optimizer only has
+          to smooth it out and speed it up.
+        </p>
+        <p>
+          You may also see "Gave up", when the optimizer can't satisfy everything from where it is.
+          Even then the check has the last word: sometimes the motion missed only the 2 cm of extra
+          room that the optimizer asks for, and is good enough to use.
+        </p>
+
+        <h2 id="in-swoop">In swoop</h2>
+        <p>
+          The planner on this page is a small copy of
+          <a href="https://github.com/jkleiber/swoop">swoop</a>, which does the same for real arms
+          with more joints, more shapes and a full motor model.
+        </p>
+        <ul>
+          <li>
+            The
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/core/src/optimizer.cpp#L19"
+              >optimizer</a
+            >
+            has the same unknowns, the same two costs, and the same penalties. It also limits
+            acceleration and jerk, and it limits the current and voltage of each motor instead of
+            its torque.
+          </li>
+          <li>
+            <a
+              href="https://github.com/jkleiber/swoop/blob/5c6fec3ee73d833cd045eec766ffa4c5c3aa5c61/docs/architecture.md"
+              >How a plan is made</a
+            >
+            follows the order of this page. It tries the straight line first. If that was blocked or
+            failed, it searches for paths. Every result is checked separately, and the fastest one
+            that passes wins.
+          </li>
+        </ul>
+
+        <h2 id="conclusion">Conclusion</h2>
+        <p>This is the last tutorial in the series, and each of the others has a place in it:</p>
+        <ul>
+          <li>
+            <a href="forward-kinematics.html">Forward kinematics</a> says where the arm is, and
+            <a href="jacobians.html">Jacobians</a> say which way it moves when a joint turns
+          </li>
+          <li>
+            <a href="inverse-dynamics.html">Inverse dynamics</a> and the
+            <a href="dc-motors.html">motor model</a> say whether the motors can keep up
+          </li>
+          <li>
+            <a href="b-splines.html">B-splines</a> describe the motion with a few numbers, and a
+            <a href="motion-profiles.html">motion profile</a> gives a first idea of its duration
+          </li>
+          <li>
+            <a href="collision-shapes.html">Collision shapes</a>, <a href="gjk.html">GJK</a> and
+            <a href="continuous-collision.html">continuous checking</a> keep it from hitting
+            anything
+          </li>
+          <li>
+            <a href="configuration-space.html">Configuration space</a> and
+            <a href="rrt-connect.html">RRT-Connect</a> find a way round when the direct one is
+            blocked
+          </li>
+          <li>
+            <a href="gauss-newton.html">Gauss-Newton</a>, the
+            <a href="augmented-lagrangian.html">augmented Lagrangian</a> and
+            <a href="banded-systems.html">banded systems</a> turn a rough guess into a good motion,
+            quickly
+          </li>
+        </ul>
+        <p>
+          The arm still has to follow the plan. Friction and a badly known load will push it off
+          course, and it takes feedback to bring it back. That is where
+          <a href="pid-control.html">PID control</a> comes in. A planned motion gives the controller
+          a target it can reach at every moment, so it only has small errors left to correct.
+        </p>
+        <!-- @lesson-nav -->
+      </main>
+    </div>
+    <!-- @include footer -->
+  </body>
+</html>

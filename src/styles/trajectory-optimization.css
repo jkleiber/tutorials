@@ -1,0 +1,39 @@
+/* The separate check, kept apart from the optimizer's own numbers. */
+.demo .verdict {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--line);
+  border-radius: calc(var(--radius) / 2);
+}
+
+.demo .verdict.pass {
+  border-color: #0a7a2f;
+}
+
+.demo .verdict.fail {
+  border-color: #c62828;
+}
+
+.demo td.pass {
+  color: #0a5c24;
+}
+
+.demo td.fail {
+  color: #c62828;
+}
+
+.demo fieldset {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+
+.demo legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 500;
+}
+
+.demo button + :is(p, h4) {
+  margin-top: 1.25rem;
+}

@@ -29,8 +29,11 @@ import {
   sample,
   segmentCount,
 } from './b-splines-math.js';
+import { ARM, LIMITS, clearance as armClearance, lineClear } from './configuration-space-math.js';
 import { armPoints } from './lib/arm.js';
+import { createRandom } from './lib/random.js';
 import { clamp, closestOnSegment, cross, distance, normalize, perp, sub } from './lib/vec.js';
+import { planPath, shortcut } from './rrt-connect-math.js';
 
 const GRAVITY = 9.81;
 const HEADROOM = 0.01; // plan to slightly less than each limit, as they are met to a tolerance
@@ -44,12 +47,9 @@ const rod = (length, mass) => ({
 });
 
 export const defaults = {
-  arm: { lengths: [1, 0.8], radius: 0.06, links: [rod(1, 3), rod(0.8, 2)] },
+  arm: { ...ARM, links: [rod(1, 3), rod(0.8, 2)] },
   limits: {
-    position: [
-      [-2.96, 2.96],
-      [-2.61, 2.61],
-    ],
+    position: LIMITS,
     velocity: [2.5, 3.5],
     torque: [70, 20],
   },
@@ -127,8 +127,8 @@ export function gaps({ arm, obstacles }, pose) {
   );
 }
 
-export const clearance = (problem, pose) =>
-  Math.min(Infinity, ...gaps(problem, pose).map(({ gap }) => gap));
+/** Gap between the arm and the nearest obstacle. */
+export const clearance = ({ arm, obstacles }, pose) => armClearance(pose, obstacles, arm);
 
 // First guesses
 
@@ -179,6 +179,31 @@ export function lineGuess(problem) {
     return start.map((angle, joint) => angle + t * t * (3 - 2 * t) * (goal[joint] - angle));
   });
   return { points, duration: moveTime(problem, start, goal) };
+}
+
+/**
+ * A guess from RRT-Connect and random shortcuts, as { points, duration, path }, or null if the
+ * search finds no path. It keeps `problem.margin` from obstacles where it can.
+ */
+export function searchGuess(problem, seed = 1) {
+  const { start, goal, arm, limits, margin } = problem;
+  const room = Math.min(clearance(problem, start), clearance(problem, goal));
+  const extra = clamp(room / 2, 0, margin);
+  const obstacles = problem.obstacles.map((o) => ({ ...o, radius: o.radius + extra }));
+  const edgeFree = (a, b) => lineClear(a, b, obstacles, arm);
+  const random = createRandom(seed);
+  const path = planPath({
+    start,
+    goal,
+    bounds: limits.position,
+    isFree: (pose) => armClearance(pose, obstacles, arm) > 0,
+    edgeFree,
+    random,
+    maxIterations: 1500,
+  });
+  if (!path) return null;
+  const short = shortcut(path, { edgeFree, random, iterations: 60 });
+  return { ...pathGuess(problem, short), path: short };
 }
 
 // The linear system
@@ -560,22 +585,48 @@ export function staysClear(problem, points) {
   ).every(Boolean);
 }
 
-/** Largest speed and torque, as a fraction of each limit, and whether positions stay in range. */
-export function measureLimits({ arm, limits }, { points, duration }, perSegment = 8) {
+/** The moment when the arm is closest to an obstacle: { progress: 0 to 1, pose, gap }. */
+export function closestMoment(problem, points, perSegment = 16) {
+  const count = segmentCount(points) * perSegment;
+  let closest = { gap: Infinity };
+  for (let i = 0; i <= count; i++) {
+    const pose = sample(points, 1, i / perSegment).position;
+    const gap = clearance(problem, pose);
+    if (gap < closest.gap) closest = { progress: i / count, pose, gap };
+  }
+  return closest;
+}
+
+/**
+ * Speed and torque of each joint over a motion, as fractions of their limits:
+ * [{ time, position, velocity: [...], torque: [...] }].
+ */
+export function limitUse({ arm, limits }, { points, duration }, perSegment = 8) {
   const segments = segmentCount(points);
-  const peaks = { velocity: 0, torque: 0, inRange: true };
-  for (let i = 0; i <= segments * perSegment; i++) {
+  return Array.from({ length: segments * perSegment + 1 }, (_, i) => {
     const time = ((i / perSegment) * duration) / segments;
     const { position, velocity, acceleration } = sample(points, duration / segments, time);
     const { torque } = torques(arm, position, velocity, acceleration);
-    for (let joint = 0; joint < JOINTS; joint++) {
-      const [low, high] = limits.position[joint];
-      if (position[joint] < low - 1e-6 || position[joint] > high + 1e-6) peaks.inRange = false;
-      peaks.velocity = Math.max(peaks.velocity, Math.abs(velocity[joint]) / limits.velocity[joint]);
-      peaks.torque = Math.max(peaks.torque, Math.abs(torque[joint]) / limits.torque[joint]);
-    }
-  }
-  return peaks;
+    return {
+      time,
+      position,
+      velocity: velocity.map((v, joint) => v / limits.velocity[joint]),
+      torque: torque.map((t, joint) => t / limits.torque[joint]),
+    };
+  });
+}
+
+/** Largest speed and torque, as a fraction of each limit, and whether positions stay in range. */
+export function measureLimits(problem, motion) {
+  const samples = limitUse(problem, motion);
+  const peak = (name) => Math.max(...samples.flatMap((s) => s[name].map(Math.abs)));
+  const inRange = samples.every(({ position }) =>
+    position.every((angle, joint) => {
+      const [low, high] = problem.limits.position[joint];
+      return angle >= low - 1e-6 && angle <= high + 1e-6;
+    }),
+  );
+  return { velocity: peak('velocity'), torque: peak('torque'), inRange };
 }
 
 /**
@@ -610,4 +661,46 @@ export function optimize(problem, guess, options) {
   while (optimizer.status === 'running') optimizer.step();
   const { status, iterations } = optimizer;
   return { ...finish(problem, optimizer), status, iterations };
+}
+
+// For the demos
+
+/** The main demo's scene when the page opens. The obstacle is in the way of the straight line. */
+export const mainScene = { start: [0.2, 0.6], goal: [2.2, 0.4], center: [0.4, 1.75], radius: 0.2 };
+
+/** A problem with one disc. `use` switches limits, all on by default. */
+export const createProblem = ({ start, goal, center, radius }, use = defaults.use) => ({
+  ...defaults,
+  start,
+  goal,
+  obstacles: [{ center, radius }],
+  use,
+});
+
+/** Which end of the motion touches an obstacle: 'start', 'goal' or null. */
+export const blockedEnd = (problem) =>
+  ['start', 'goal'].find((end) => clearance(problem, problem[end]) <= 0) ?? null;
+
+/**
+ * Which unknowns each cost and constraint of a motion depends on:
+ * [{ kind, point, unknowns: [...], duration: whether it depends on the duration }].
+ * Unknown `2 * i + joint` belongs to the i-th free control point.
+ */
+export function dependencies(problem, points) {
+  const segments = segmentCount(points);
+  const margins = Array(problem.obstacles.length * 2).fill(problem.margin);
+  const terms = [];
+  visitTerms(problem, points, 0.1, margins, (kind, _, value, gradient) => {
+    const { point, weights } = gradient();
+    const unknowns = weights.flatMap((byJoint, i) =>
+      byJoint.flatMap((weight, joint) =>
+        weight !== 0 && point + i >= 3 && point + i < segments
+          ? [(point + i - 3) * JOINTS + joint]
+          : [],
+      ),
+    );
+    const duration = kind !== 'position' && kind !== 'clearance';
+    terms.push({ kind, point, unknowns, duration });
+  });
+  return terms;
 }

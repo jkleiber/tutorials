@@ -1,0 +1,375 @@
+@import '@fontsource-variable/rubik';
+
+:root {
+  color-scheme: light;
+  --ink: #1d2129;
+  --ink-soft: #5c6370;
+  --line: #e0e3e8;
+  --surface: #ffffff;
+  --surface-tint: #f6f7f9;
+  --accent: #900101;
+  --accent-hover: #b80202;
+  --radius: 8px;
+  --page: 1160px;
+  --gutter: clamp(1rem, 4vw, 2rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 1.5rem;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: 'Rubik Variable', system-ui, sans-serif;
+  line-height: 1.65;
+}
+
+img,
+canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.25;
+  font-weight: 500;
+  text-wrap: balance;
+}
+
+h1 {
+  margin: 0 0 2rem;
+  font-size: clamp(2rem, 5vw, 2.75rem);
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+a:hover {
+  color: var(--accent-hover);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.button,
+button {
+  display: inline-block;
+  padding: 0.6rem 1.75rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover,
+button:hover {
+  background: var(--accent-hover);
+  color: #fff;
+}
+
+/* Header and footer */
+.site-header {
+  border-bottom: 1px solid var(--line);
+}
+
+.site-header-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 2rem;
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 1rem var(--gutter);
+}
+
+.site-header a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.site-header a:hover,
+.site-header a[aria-current] {
+  color: var(--accent);
+}
+
+.brand {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.site-footer {
+  margin-top: auto;
+  padding: 1.5rem var(--gutter);
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+/* Home page */
+.home {
+  width: 100%;
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 3rem var(--gutter) 5rem;
+}
+
+.tutorials {
+  display: grid;
+  gap: 2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tutorial {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.tutorial img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tutorial > div {
+  align-self: center;
+  padding: clamp(1.5rem, 4vw, 3rem);
+}
+
+.tutorial h2 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+.tutorial p {
+  margin: 0.5rem 0 1.5rem;
+  color: var(--ink-soft);
+}
+
+/* Lesson layout */
+.lesson {
+  display: grid;
+  gap: 2rem 4rem;
+  width: 100%;
+  max-width: var(--page);
+  margin: 0 auto;
+  padding: 3rem var(--gutter) 5rem;
+}
+
+.toc {
+  font-size: 0.9375rem;
+}
+
+.toc h2 {
+  margin: 0 0 0.5rem;
+  font-size: inherit;
+}
+
+.toc ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toc a {
+  display: block;
+  padding: 0.25rem 0;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+
+.toc a:hover,
+.toc a[aria-current] {
+  color: var(--accent);
+}
+
+@media (min-width: 1000px) {
+  .lesson {
+    grid-template-columns: 12rem minmax(0, 1fr);
+  }
+
+  .toc {
+    position: sticky;
+    top: 2rem;
+    align-self: start;
+  }
+}
+
+/* Lesson content */
+.prose {
+  min-width: 0;
+}
+
+.prose > :is(p, ul, ol) {
+  max-width: 68ch;
+}
+
+.prose h2 {
+  margin: 3.5rem 0 1rem;
+  font-size: 1.75rem;
+}
+
+.prose h1 + h2 {
+  margin-top: 0;
+}
+
+.prose p {
+  margin: 0 0 1.1rem;
+}
+
+.prose li {
+  margin: 0.35rem 0;
+}
+
+.prose figure {
+  margin: 1.5rem 0;
+}
+
+.prose figure img {
+  margin: 0 auto;
+}
+
+.prose > figure img {
+  width: min(100%, 26rem);
+}
+
+.prose figcaption {
+  margin-top: 0.75rem;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* Long equations scroll on their own instead of widening the page. */
+.katex-display {
+  overflow: auto hidden;
+  padding: 0.25rem 0;
+}
+
+.callout {
+  margin: 2rem 0;
+  padding: 1.5rem clamp(1.25rem, 3vw, 2rem);
+  border-radius: var(--radius);
+  background: var(--surface-tint);
+}
+
+.callout h3 {
+  margin: 0 0 0.75rem;
+  color: var(--accent);
+  font-size: 1rem;
+}
+
+.callout > :last-child,
+.callout > :last-child > .katex-display:last-child {
+  margin-bottom: 0;
+}
+
+.callout ol {
+  padding-left: 1.5rem;
+}
+
+/* Interactive demos */
+.demo {
+  margin: 2.5rem 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.demo h3 {
+  margin: 0;
+  padding: 0.9rem 1.5rem;
+  background: var(--accent);
+  color: #fff;
+  font-size: 1.125rem;
+}
+
+.demo h4 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1.5rem 2rem;
+  padding: 1.5rem;
+}
+
+.demo-grid > * {
+  min-width: 0;
+}
+
+.demo-grid > figure {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.demo canvas {
+  width: 100%;
+  aspect-ratio: 2;
+  border-radius: calc(var(--radius) / 2);
+}
+
+.demo label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.demo input {
+  width: 8rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #8b919c;
+  border-radius: calc(var(--radius) / 2);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.demo button {
+  margin-top: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

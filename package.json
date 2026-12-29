@@ -1,0 +1,22 @@
+{
+  "name": "robotics-tutorials",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@fontsource-variable/rubik": "^6.0.0",
+    "katex": "^0.19.4",
+    "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "apexcharts": "^8.10.2"
+  }
+}
